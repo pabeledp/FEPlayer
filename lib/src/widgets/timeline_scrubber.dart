@@ -113,7 +113,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> {
                         widthFactor: progressFraction,
                         child: Container(
                           decoration: BoxDecoration(
-                            gradient: LinearGradient(
+                            gradient: const LinearGradient(
                               colors: [AppTheme.electricBlue, AppTheme.electricBlueLight],
                             ),
                             borderRadius: BorderRadius.circular(4),
@@ -156,23 +156,23 @@ class _TimelineScrubberState extends State<TimelineScrubber> {
                   ),
                 ),
 
-                // Floating Glass Hover Tooltip
+                // Floating Dark Glass Hover Tooltip
                 if (_isHovering && totalDurationMs > 0)
                   Positioned(
                     left: (_hoverGlobalX - 35).clamp(0.0, barWidth - 70),
                     bottom: 18,
                     child: GlassContainer(
                       height: 26,
-                      width: 70,
+                      width: 72,
                       borderRadius: BorderRadius.circular(8),
-                      backgroundColor: AppTheme.glassCard,
+                      backgroundColor: const Color(0xE60B1120),
                       borderWidth: 1,
-                      borderColor: AppTheme.electricBlueLight.withOpacity(0.4),
+                      borderColor: AppTheme.neonCyan.withOpacity(0.5),
                       child: Center(
                         child: Text(
                           controller.formatDuration(hoverDuration),
                           style: const TextStyle(
-                            color: AppTheme.textPrimary,
+                            color: Colors.white,
                             fontWeight: FontWeight.w700,
                             fontSize: 11,
                             fontFamily: 'monospace',

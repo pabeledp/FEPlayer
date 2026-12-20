@@ -32,8 +32,8 @@ class CustomTitleBar extends StatelessWidget {
       height: 52,
       borderRadius: BorderRadius.circular(18),
       borderWidth: 1.0,
-      borderColor: Colors.white.withOpacity(0.22),
-      color: const Color(0xE60F172A), // Dark Frosted Cinema Glass on Video Surface
+      borderColor: Colors.white.withOpacity(0.18),
+      color: const Color(0xD90B1120),
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Row(
         children: [
@@ -45,7 +45,15 @@ class CustomTitleBar extends StatelessWidget {
           ),
           const SizedBox(width: 12),
 
-          // 2. Drag Window Area on Desktop with White Logo & Title
+          // 2. Sidebar / Playlist toggle button
+          _WindowButton(
+            icon: controller.sidebarVisible ? Icons.menu_open_rounded : Icons.menu_rounded,
+            onTap: () => controller.toggleSidebar(),
+            tooltip: "Toggle Queue (Ctrl+L)",
+          ),
+          const SizedBox(width: 8),
+
+          // Drag Window Area on Desktop with FE Player Banner & Title
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -56,6 +64,26 @@ class CustomTitleBar extends StatelessWidget {
               },
               child: Row(
                 children: [
+                  // Official FE Player Brand Banner
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.92),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Image.asset(
+                      'assets/images/fe_player_banner.png',
+                      height: 28,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Container(
+                    width: 1,
+                    height: 16,
+                    color: Colors.white.withOpacity(0.22),
+                  ),
+                  const SizedBox(width: 10),
                   // Title & Resolution Tag
                   Expanded(
                     child: Row(

@@ -1,14 +1,15 @@
 import 'dart:io';
+import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_theme.dart';
 import '../controllers/player_controller.dart';
-import 'glass_card.dart';
 import 'timeline_scrubber.dart';
 import 'volume_slider.dart';
 import 'speed_menu.dart';
 import 'audio_subtitle_dialog.dart';
+import 'video_controls_sheet.dart';
 
 class GlassControlsBar extends StatelessWidget {
   const GlassControlsBar({super.key});
@@ -18,258 +19,242 @@ class GlassControlsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<FEPlayerController>();
+    final remaining = controller.duration - controller.position;
+    final rightTime = controller.showRemainingTime
+        ? "-${controller.formatDuration(remaining.isNegative ? Duration.zero : remaining)}"
+        : controller.formatDuration(controller.duration);
 
-    return GlassCard(
-      borderRadius: BorderRadius.circular(20),
-      borderWidth: 1.0,
-      borderColor: Colors.white.withOpacity(0.22),
-      color: const Color(0xE60F172A),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isCompact = constraints.maxWidth < 620;
-
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // 1. Scrubbing Timeline Bar
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4),
-                child: TimelineScrubber(),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          decoration: BoxDecoration(
+            color: const Color(0xCC0B1120),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: Colors.white.withOpacity(0.14),
+              width: 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.45),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
               ),
-              const SizedBox(height: 8),
-
-              // 2. Action Toolbar (Responsive Layout)
-              if (isCompact)
-                _buildCompactToolbar(context, controller)
-              else
-                _buildExpandedToolbar(context, controller),
             ],
-          );
-        },
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isCompact = constraints.maxWidth < 680;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 2),
+                    child: TimelineScrubber(),
+                  ),
+                  const SizedBox(height: 10),
+                  if (isCompact)
+                    _buildCompactToolbar(context, controller, rightTime)
+                  else
+                    _buildExpandedToolbar(context, controller, rightTime),
+                ],
+              );
+            },
+          ),
+        ),
       ),
     );
   }
 
-  // Mobile / Compact Screen Toolbar
-  Widget _buildCompactToolbar(BuildContext context, FEPlayerController controller) {
+  Widget _buildExpandedToolbar(
+    BuildContext context,
+    FEPlayerController controller,
+    String rightTime,
+  ) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        // Left Group: Play + Rewind/Forward + Time
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _PlayPauseButton(
-              isPlaying: controller.isPlaying,
-              onTap: () => controller.togglePlayPause(),
-              size: 34,
-            ),
-            const SizedBox(width: 6),
-            _IconButtonGlass(
-              icon: Icons.replay_10_rounded,
-              tooltip: "Rewind 10s",
-              onTap: () => controller.seekRelative(-10),
-            ),
-            _IconButtonGlass(
-              icon: Icons.forward_10_rounded,
-              tooltip: "Forward 10s",
-              onTap: () => controller.seekRelative(10),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              controller.formatDuration(controller.position),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                fontFamily: 'monospace',
-              ),
-            ),
-          ],
+        if (controller.playlist.length > 1) ...[
+          _OscIconButton(
+            icon: Icons.skip_previous_rounded,
+            tooltip: "Previous (<)",
+            onTap: () => controller.playPrevious(),
+          ),
+          const SizedBox(width: 2),
+        ],
+        _PlayPauseButton(
+          isPlaying: controller.isPlaying,
+          onTap: () => controller.togglePlayPause(),
         ),
-
-        // Right Group: Screen Rotate + Background Play + More Menu + Fullscreen
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Screen Rotate (Portrait <-> Landscape)
-            if (_isMobile)
-              _IconButtonGlass(
-                icon: Icons.screen_rotation_rounded,
-                tooltip: "Rotate Screen",
-                isActive: controller.isLandscape,
-                onTap: () => controller.toggleOrientation(),
+        if (controller.playlist.length > 1) ...[
+          const SizedBox(width: 2),
+          _OscIconButton(
+            icon: Icons.skip_next_rounded,
+            tooltip: "Next (>)",
+            onTap: () => controller.playNext(),
+          ),
+        ],
+        const SizedBox(width: 6),
+        _OscIconButton(
+          icon: Icons.replay_5_rounded,
+          tooltip: "Back 5s (Left)",
+          onTap: () => controller.seekRelative(-5),
+        ),
+        _OscIconButton(
+          icon: Icons.forward_5_rounded,
+          tooltip: "Forward 5s (Right)",
+          onTap: () => controller.seekRelative(5),
+        ),
+        const SizedBox(width: 6),
+        const VolumeControl(),
+        const SizedBox(width: 10),
+        Tooltip(
+          message: "Click to toggle remaining time",
+          child: InkWell(
+            onTap: () => controller.toggleRemainingTime(),
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Text(
+                "${controller.formatDuration(controller.position)} / $rightTime",
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  fontFamily: 'monospace',
+                  letterSpacing: 0.2,
+                ),
               ),
-
-            // Background Audio Playback Toggle
-            _IconButtonGlass(
-              icon: Icons.headphones_rounded,
-              tooltip: "Background Audio Mode",
-              isActive: controller.isBackgroundPlaybackEnabled,
-              onTap: () {
-                controller.toggleBackgroundPlayback();
-              },
             ),
-
-            // More Options Popover Menu
-            PopupMenuButton<String>(
-              icon: const Icon(Icons.more_horiz_rounded, size: 20, color: Colors.white),
-              padding: EdgeInsets.zero,
-              color: const Color(0xFF0F172A),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: Colors.white.withOpacity(0.2)),
+          ),
+        ),
+        const Spacer(),
+        if (controller.abLoopA != null) ...[
+          Tooltip(
+            message: "Click to advance/clear A-B Loop (L)",
+            child: InkWell(
+              onTap: () => controller.toggleABLoop(),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.electricBlue.withOpacity(0.28),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppTheme.neonCyan.withOpacity(0.55)),
+                ),
+                child: Text(
+                  controller.abLoopB == null ? "A→..." : "A↔B",
+                  style: const TextStyle(
+                    color: AppTheme.neonCyan,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
               ),
-              onSelected: (val) {
-                if (val == 'tracks') {
-                  AudioSubtitleDialog.show(context);
-                } else if (val == 'open') {
-                  controller.openFile();
-                } else if (val == 'mute') {
-                  controller.toggleMute();
-                }
-              },
-              itemBuilder: (ctx) => [
-                const PopupMenuItem(
-                  value: 'tracks',
-                  child: Row(
-                    children: [
-                      Icon(Icons.subtitles_rounded, color: AppTheme.neonCyan, size: 18),
-                      SizedBox(width: 10),
-                      Text("Audio Tracks & Subtitles", style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                    ],
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: 'open',
-                  child: Row(
-                    children: [
-                      Icon(Icons.folder_open_rounded, color: AppTheme.electricBlueLight, size: 18),
-                      SizedBox(width: 10),
-                      Text("Open Local File", style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'mute',
-                  child: Row(
-                    children: [
-                      Icon(controller.isMuted ? Icons.volume_up_rounded : Icons.volume_off_rounded, color: Colors.white, size: 18),
-                      const SizedBox(width: 10),
-                      Text(controller.isMuted ? "Unmute Volume" : "Mute Volume", style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                    ],
-                  ),
-                ),
-              ],
             ),
-
-            // Fullscreen Toggle
-            _IconButtonGlass(
-              icon: controller.isFullscreen
-                  ? Icons.fullscreen_exit_rounded
-                  : Icons.fullscreen_rounded,
-              tooltip: "Fullscreen",
-              onTap: () => controller.toggleFullscreen(),
-            ),
-          ],
+          ),
+          const SizedBox(width: 4),
+        ],
+        _OscIconButton(
+          icon: Icons.subtitles_rounded,
+          tooltip: "Audio & Subtitles (J / #)",
+          onTap: () => AudioSubtitleDialog.show(context),
+        ),
+        _OscIconButton(
+          icon: Icons.tune_rounded,
+          tooltip: "Video Equalizer & Controls (Ctrl+Up/Down: Brightness)",
+          active: controller.videoBrightness != 0 ||
+              controller.contrast != 0 ||
+              controller.videoZoom != 0 ||
+              controller.videoRotate != 0 ||
+              controller.loopFile,
+          onTap: () => VideoControlsSheet.show(context),
+        ),
+        _OscIconButton(
+          icon: Icons.camera_alt_rounded,
+          tooltip: "Screenshot (S)",
+          onTap: () => controller.takeScreenshot(includeSubtitles: true),
+        ),
+        const SizedBox(width: 4),
+        const SpeedMenu(),
+        const SizedBox(width: 4),
+        _OscIconButton(
+          icon: Icons.folder_open_rounded,
+          tooltip: "Open Media File",
+          onTap: () => controller.openFile(),
+        ),
+        if (!_isMobile)
+          _OscIconButton(
+            icon: Icons.push_pin_rounded,
+            tooltip: "Always On Top (Shift+T)",
+            active: controller.alwaysOnTop,
+            onTap: () => controller.toggleAlwaysOnTop(),
+          ),
+        _OscIconButton(
+          icon: controller.isFullscreen
+              ? Icons.fullscreen_exit_rounded
+              : Icons.fullscreen_rounded,
+          tooltip: "Fullscreen (F / Double-Click)",
+          onTap: () => controller.toggleFullscreen(),
         ),
       ],
     );
   }
 
-  // Expanded / Desktop Toolbar
-  Widget _buildExpandedToolbar(BuildContext context, FEPlayerController controller) {
+  Widget _buildCompactToolbar(
+    BuildContext context,
+    FEPlayerController controller,
+    String rightTime,
+  ) {
     return Row(
       children: [
-        // 1. Play / Pause Button
         _PlayPauseButton(
           isPlaying: controller.isPlaying,
           onTap: () => controller.togglePlayPause(),
         ),
-        const SizedBox(width: 8),
-
-        // 2. Skip Back 10s
-        _IconButtonGlass(
-          icon: Icons.replay_10_rounded,
-          tooltip: "Rewind 10s",
-          onTap: () => controller.seekRelative(-10),
+        const SizedBox(width: 6),
+        _OscIconButton(
+          icon: Icons.replay_5_rounded,
+          tooltip: "Back 5s",
+          onTap: () => controller.seekRelative(-5),
         ),
-        const SizedBox(width: 4),
-
-        // 2. Skip Forward 10s
-        _IconButtonGlass(
-          icon: Icons.forward_10_rounded,
-          tooltip: "Forward 10s",
-          onTap: () => controller.seekRelative(10),
-        ),
-        const SizedBox(width: 8),
-
-        // 3. Volume Control + Expandable Slider
-        const VolumeControl(),
-        const SizedBox(width: 10),
-
-        // 4. Monospace Timestamp Display (00:00 / 00:00)
-        Text(
-          "${controller.formatDuration(controller.position)} / ${controller.formatDuration(controller.duration)}",
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            fontFamily: 'monospace',
-          ),
-        ),
-
-        const Spacer(),
-
-        // 5. Screen Rotate Button
-        if (_isMobile) ...[
-          _IconButtonGlass(
-            icon: Icons.screen_rotation_rounded,
-            tooltip: "Rotate Screen",
-            isActive: controller.isLandscape,
-            onTap: () => controller.toggleOrientation(),
-          ),
-          const SizedBox(width: 6),
-        ],
-
-        // 6. Background Audio Playback Mode
-        _IconButtonGlass(
-          icon: Icons.headphones_rounded,
-          tooltip: "Background Audio Mode",
-          isActive: controller.isBackgroundPlaybackEnabled,
-          onTap: () {
-            controller.toggleBackgroundPlayback();
-          },
+        _OscIconButton(
+          icon: Icons.forward_5_rounded,
+          tooltip: "Forward 5s",
+          onTap: () => controller.seekRelative(5),
         ),
         const SizedBox(width: 6),
-
-        // 7. Multi-Audio / Dual Language & Subtitles Selector
-        _IconButtonGlass(
+        Expanded(
+          child: Text(
+            "${controller.formatDuration(controller.position)} / $rightTime",
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              fontFamily: 'monospace',
+            ),
+          ),
+        ),
+        _OscIconButton(
           icon: Icons.subtitles_rounded,
-          tooltip: "Audio Language & Subtitles",
+          tooltip: "Audio & Subtitles",
           onTap: () => AudioSubtitleDialog.show(context),
         ),
-        const SizedBox(width: 6),
-
-        // 8. Open File Picker Button
-        _IconButtonGlass(
-          icon: Icons.folder_open_rounded,
-          tooltip: "Open Video File",
-          onTap: () => controller.openFile(),
+        _OscIconButton(
+          icon: Icons.tune_rounded,
+          tooltip: "Video Equalizer & Controls",
+          onTap: () => VideoControlsSheet.show(context),
         ),
-        const SizedBox(width: 6),
-
-        // 9. Playback Speed Selector Popover
         const SpeedMenu(),
-        const SizedBox(width: 6),
-
-        // 10. Fullscreen Toggle (F / F11)
-        _IconButtonGlass(
+        const SizedBox(width: 4),
+        _OscIconButton(
           icon: controller.isFullscreen
               ? Icons.fullscreen_exit_rounded
               : Icons.fullscreen_rounded,
-          tooltip: "Fullscreen (F11)",
+          tooltip: "Fullscreen",
           onTap: () => controller.toggleFullscreen(),
         ),
       ],
@@ -277,44 +262,56 @@ class GlassControlsBar extends StatelessWidget {
   }
 }
 
-class _PlayPauseButton extends StatelessWidget {
+class _PlayPauseButton extends StatefulWidget {
   final bool isPlaying;
   final VoidCallback onTap;
-  final double size;
 
-  const _PlayPauseButton({
-    required this.isPlaying,
-    required this.onTap,
-    this.size = 38,
-  });
+  const _PlayPauseButton({required this.isPlaying, required this.onTap});
+
+  @override
+  State<_PlayPauseButton> createState() => _PlayPauseButtonState();
+}
+
+class _PlayPauseButtonState extends State<_PlayPauseButton> {
+  bool _isHovered = false;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF2563EB), Color(0xFF00D2FF)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(10),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF2563EB).withOpacity(0.45),
-              blurRadius: 14,
-              offset: const Offset(0, 3),
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: _isHovered
+                  ? [AppTheme.neonCyan, AppTheme.electricBlue]
+                  : [AppTheme.electricBlue, AppTheme.electricBlueDark],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
-          ],
-        ),
-        child: Center(
-          child: Icon(
-            isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            color: Colors.white,
-            size: size * 0.58,
+            borderRadius: BorderRadius.circular(11),
+            boxShadow: _isHovered
+                ? [
+                    BoxShadow(
+                      color: AppTheme.neonCyan.withOpacity(0.45),
+                      blurRadius: 14,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : AppTheme.buttonGlow,
+          ),
+          child: Center(
+            child: Icon(
+              widget.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              color: Colors.white,
+              size: 23,
+            ),
           ),
         ),
       ),
@@ -322,24 +319,24 @@ class _PlayPauseButton extends StatelessWidget {
   }
 }
 
-class _IconButtonGlass extends StatefulWidget {
+class _OscIconButton extends StatefulWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
-  final bool isActive;
+  final bool active;
 
-  const _IconButtonGlass({
+  const _OscIconButton({
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.isActive = false,
+    this.active = false,
   });
 
   @override
-  State<_IconButtonGlass> createState() => _IconButtonGlassState();
+  State<_OscIconButton> createState() => _OscIconButtonState();
 }
 
-class _IconButtonGlassState extends State<_IconButtonGlass> {
+class _OscIconButtonState extends State<_OscIconButton> {
   bool _isHovered = false;
 
   @override
@@ -347,35 +344,31 @@ class _IconButtonGlassState extends State<_IconButtonGlass> {
     return Tooltip(
       message: widget.tooltip,
       child: MouseRegion(
+        cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _isHovered = true),
         onExit: (_) => setState(() => _isHovered = false),
         child: GestureDetector(
           onTap: widget.onTap,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            width: 32,
-            height: 32,
+            duration: const Duration(milliseconds: 140),
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
-              color: widget.isActive
-                  ? const Color(0xFF00F2FE).withOpacity(0.25)
-                  : (_isHovered
-                      ? Colors.white.withOpacity(0.18)
-                      : Colors.transparent),
+              color: widget.active
+                  ? AppTheme.electricBlue.withOpacity(0.26)
+                  : (_isHovered ? Colors.white.withOpacity(0.12) : Colors.transparent),
               borderRadius: BorderRadius.circular(8),
-              border: widget.isActive
-                  ? Border.all(color: const Color(0xFF00F2FE), width: 1.2)
-                  : (_isHovered
-                      ? Border.all(color: Colors.white.withOpacity(0.35), width: 1)
-                      : null),
-              boxShadow: widget.isActive ? AppTheme.cyanGlow : null,
+              border: widget.active
+                  ? Border.all(color: AppTheme.neonCyan.withOpacity(0.55), width: 1)
+                  : null,
             ),
             child: Center(
               child: Icon(
                 widget.icon,
-                size: 18,
-                color: widget.isActive
-                    ? const Color(0xFF00F2FE)
-                    : (_isHovered ? Colors.white : Colors.white.withOpacity(0.9)),
+                size: 19,
+                color: widget.active
+                    ? AppTheme.neonCyan
+                    : (_isHovered ? Colors.white : Colors.white.withOpacity(0.86)),
               ),
             ),
           ),

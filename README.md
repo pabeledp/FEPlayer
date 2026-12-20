@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b>Clean Futuristic Glassmorphic Video Player & Local Media Organizer</b> built with Flutter & C++ (libmpv Hardware Acceleration Engine).
+  <b>Clean Futuristic Glassmorphic Video Player & Local Media Organizer</b> built with Flutter & C++ (FE Hardware Acceleration Video Engine).
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
 
 | Platform | Download Link | Package Type | Features |
 | :--- | :--- | :--- | :--- |
-| 🪟 **Windows** | [**Download FEPlayer-Windows-Setup.exe**](https://github.com/pabeledp/FEPlayer/raw/main/windows_installer_output/FEPlayer-Windows-Setup.exe) | `.exe` Setup Wizard | Single double-clickable installer, Program Files installation, Desktop & Start Menu shortcuts, Acrylic blur, 60fps libmpv hardware engine |
+| 🪟 **Windows** | [**Download FEPlayer-Windows-Setup.exe**](https://github.com/pabeledp/FEPlayer/raw/main/windows_installer_output/FEPlayer-Windows-Setup.exe) | `.exe` Setup Wizard | Single double-clickable installer, Program Files installation, Desktop & Start Menu shortcuts, Acrylic blur, 60fps hardware video engine |
 | 🤖 **Android** | [**Download FEPlayer-Android.apk**](https://github.com/pabeledp/FEPlayer/raw/main/apk_output/FEPlayer-Android.apk) | `.apk` Package | Touch gesture controls, System volume & audio_service notification integration, Subtitle picker |
 | 🍏 **macOS** | [**Download FEPlayer-macOS.dmg**](https://github.com/pabeledp/FEPlayer/raw/main/dmg_output/FEPlayer-macOS.dmg) | `.dmg` Installer | Full 4K 60fps hardware acceleration, Acrylic Glass blur, Frameless drag, Touch Gestures |
 
@@ -55,7 +55,7 @@ FEPlayer/
 │   └── src/
 │       ├── constants/    # Theme definitions, Frosted Glass glassmorphism styles
 │       ├── controllers/  # State Management (Provider)
-│       │   ├── player_controller.dart     # libmpv engine playback & controls state
+│       │   ├── player_controller.dart     # Hardware video engine playback & controls state
 │       │   ├── library_controller.dart    # Storage scanning, folder filtering & media state
 │       │   ├── downloader_controller.dart # Video downloader & local file wiring
 │       │   └── fe_audio_handler.dart      # Lockscreen & notification media controls

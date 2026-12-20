@@ -17,7 +17,7 @@ import 'src/ui/main_shell.dart';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize MediaKit libmpv hardware engine
+  // Initialize FE Player hardware video engine
   MediaKit.ensureInitialized();
 
   // Desktop Window Configuration & Acrylic Glass

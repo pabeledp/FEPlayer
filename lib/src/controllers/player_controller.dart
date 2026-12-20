@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:volume_controller/volume_controller.dart';
 import 'package:window_manager/window_manager.dart';
@@ -43,6 +45,18 @@ class FEPlayerController extends ChangeNotifier {
   late final VideoController videoController;
   FEAudioHandler? audioHandler;
 
+  bool get _isDesktop =>
+      !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+
+  bool get _isMobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  NativePlayer? get _nativePlayer {
+    if (kIsWeb) return null;
+    final platform = player.platform;
+    if (platform is NativePlayer) return platform;
+    return null;
+  }
+
   // Playback State
   bool _isPlaying = false;
   bool get isPlaying => _isPlaying;
@@ -56,23 +70,96 @@ class FEPlayerController extends ChangeNotifier {
   Duration _buffer = Duration.zero;
   Duration get buffer => _buffer;
 
-  // System Device Volume (0.0 - 1.0)
+  // Audio Volume (0.0 - 1.5, supporting up to 150% boost)
+  static const double maxVolume = 1.5;
   double _volume = 1.0;
   double get volume => _volume;
+  double _volumeBeforeMute = 1.0;
 
   bool _isMuted = false;
   bool get isMuted => _isMuted;
 
-  // Screen Brightness (0.0 - 1.0)
-  double _brightness = 0.6;
-  double get brightness => _brightness;
+  // Brightness
+  // Mobile: screen brightness (0.05 - 1.0)
+  // Desktop: hardware video brightness (-100 to +100, default 0)
+  double _mobileBrightness = 0.6;
+  int _videoBrightness = 0;
+  int get videoBrightness => _videoBrightness;
+
+  /// Normalized 0.0 - 1.0 value for the vertical Brightness HUD slider.
+  double get brightness =>
+      _isDesktop ? ((_videoBrightness + 100) / 200.0).clamp(0.0, 1.0) : _mobileBrightness;
+
+  String get brightnessLabel => _isDesktop
+      ? (_videoBrightness > 0 ? "+$_videoBrightness" : "$_videoBrightness")
+      : "${(_mobileBrightness * 100).round()}%";
 
   bool _showBrightnessHud = false;
   bool get showBrightnessHud => _showBrightnessHud;
   Timer? _brightnessHudTimer;
 
+  // Video Equalizer (-100 to +100)
+  int _contrast = 0;
+  int get contrast => _contrast;
+  int _gamma = 0;
+  int get gamma => _gamma;
+  int _saturation = 0;
+  int get saturation => _saturation;
+
+  // Geometry & Video Processing State
+  double _videoZoom = 0.0;
+  double get videoZoom => _videoZoom;
+  double _videoPanX = 0.0;
+  double _videoPanY = 0.0;
+  int _videoRotate = 0;
+  int get videoRotate => _videoRotate;
+
+  static const List<String> _aspectRatios = ['no', '16:9', '4:3', '2.35:1', '16:10'];
+  int _aspectRatioIndex = 0;
+  String get aspectRatioLabel =>
+      _aspectRatioIndex == 0 ? 'Auto' : _aspectRatios[_aspectRatioIndex];
+
+  bool _hwdecEnabled = true;
+  bool get hwdecEnabled => _hwdecEnabled;
+  bool _deinterlaceEnabled = false;
+  bool get deinterlaceEnabled => _deinterlaceEnabled;
+  bool _debandEnabled = false;
+  bool get debandEnabled => _debandEnabled;
+  bool _alwaysOnTop = false;
+  bool get alwaysOnTop => _alwaysOnTop;
+  bool _loopFile = false;
+  bool get loopFile => _loopFile;
+  bool _subVisible = true;
+  bool get subVisible => _subVisible;
+  double _subDelay = 0.0;
+  double get subDelay => _subDelay;
+  double _subScale = 1.0;
+  double get subScale => _subScale;
+  double _audioDelay = 0.0;
+  double get audioDelay => _audioDelay;
+
+  // A-B Loop State
+  Duration? _abLoopA;
+  Duration? _abLoopB;
+  Duration? get abLoopA => _abLoopA;
+  Duration? get abLoopB => _abLoopB;
+
+  // OSC: Toggle remaining time (-MM:SS) vs total duration
+  bool _showRemainingTime = false;
+  bool get showRemainingTime => _showRemainingTime;
+
+  void toggleRemainingTime() {
+    _showRemainingTime = !_showRemainingTime;
+    notifyListeners();
+  }
+
   double _playbackSpeed = 1.0;
   double get playbackSpeed => _playbackSpeed;
+
+  // Click/Press & Hold 2x Speed Boost
+  bool _isHoldSpeedBoost = false;
+  bool get isHoldSpeedBoost => _isHoldSpeedBoost;
+  double _speedBeforeHold = 1.0;
 
   String _fileName = "No File Loaded";
   String get fileName => _fileName;
@@ -149,6 +236,15 @@ class FEPlayerController extends ChangeNotifier {
   bool get showSeekRightFeedback => _showSeekRightFeedback;
   Timer? _seekRightTimer;
 
+  // FE Player Glassmorphism OSD Feedback Pill (for all video engine actions)
+  String _osdMessage = '';
+  String get osdMessage => _osdMessage;
+  IconData _osdIcon = Icons.tune_rounded;
+  IconData get osdIcon => _osdIcon;
+  bool _showOsdPill = false;
+  bool get showOsdPill => _showOsdPill;
+  Timer? _osdTimer;
+
   // Horizontal Drag Seeking State
   bool _isDraggingSeek = false;
   bool get isDraggingSeek => _isDraggingSeek;
@@ -175,11 +271,15 @@ class FEPlayerController extends ChangeNotifier {
   void _initPlayer() {
     player = Player(
       configuration: const PlayerConfiguration(
-        bufferSize: 64 * 1024 * 1024,
-        logLevel: MPVLogLevel.warn,
+        bufferSize: 128 * 1024 * 1024,
+        pitch: true,
+        title: 'FE Player',
       ),
     );
     videoController = VideoController(player);
+
+    // Apply full native video engine configuration
+    _configureVideoEngine();
 
     // Setup OS Lockscreen / Notification Control Callbacks
     if (audioHandler != null) {
@@ -204,6 +304,10 @@ class FEPlayerController extends ChangeNotifier {
 
     player.stream.position.listen((pos) {
       _position = pos;
+      // Enforce A-B loop if both A and B are set
+      if (_abLoopA != null && _abLoopB != null && pos >= _abLoopB!) {
+        player.seek(_abLoopA!);
+      }
       _syncAudioServiceNotification();
       notifyListeners();
     });
@@ -236,6 +340,66 @@ class FEPlayerController extends ChangeNotifier {
       _playbackSpeed = rate;
       notifyListeners();
     });
+
+    player.stream.completed.listen((completed) {
+      if (completed && !_loopFile && _currentPlaylistIndex >= 0 &&
+          _currentPlaylistIndex + 1 < _playlist.length) {
+        playNext();
+      }
+    });
+  }
+
+  Future<void> _configureVideoEngine() async {
+    final native = _nativePlayer;
+    if (native == null) return;
+
+    try {
+      await native.setProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no');
+      await native.setProperty('volume-max', '150');
+      await native.setProperty('keep-open', 'yes');
+      await native.setProperty('cache', 'yes');
+      await native.setProperty('demuxer-max-bytes', '128MiB');
+      await native.setProperty('demuxer-max-back-bytes', '64MiB');
+      await native.setProperty('sub-auto', 'fuzzy');
+      await native.setProperty('audio-pitch-correction', 'yes');
+      await native.setProperty('osd-level', '0');
+      await native.setProperty('screenshot-format', 'png');
+
+      // Default screenshot directory -> Documents/FEPlayer_Media/Screenshots
+      try {
+        final docs = await getApplicationDocumentsDirectory();
+        final shotDir = Directory('${docs.path}${Platform.pathSeparator}FEPlayer_Media${Platform.pathSeparator}Screenshots');
+        if (!await shotDir.exists()) {
+          await shotDir.create(recursive: true);
+        }
+        await native.setProperty('screenshot-directory', shotDir.path);
+      } catch (_) {}
+    } catch (e) {
+      debugPrint('Video engine configuration warning: $e');
+    }
+  }
+
+  Future<void> _setEngineProperty(String property, String value) async {
+    final native = _nativePlayer;
+    if (native == null) return;
+    try {
+      await native.setProperty(property, value);
+    } catch (e) {
+      debugPrint('Engine setProperty($property=$value) error: $e');
+    }
+  }
+
+  void showOsd(String message, {IconData icon = Icons.tune_rounded}) {
+    _osdMessage = message;
+    _osdIcon = icon;
+    _showOsdPill = true;
+    notifyListeners();
+
+    _osdTimer?.cancel();
+    _osdTimer = Timer(const Duration(milliseconds: 1600), () {
+      _showOsdPill = false;
+      notifyListeners();
+    });
   }
 
   void _handleMediaCompleted() {
@@ -261,18 +425,16 @@ class FEPlayerController extends ChangeNotifier {
 
   Future<void> _initBrightnessAndVolume() async {
     try {
-      if (!kIsWeb) {
-        if (Platform.isAndroid || Platform.isIOS) {
-          _brightness = await ScreenBrightness().application;
-          VolumeController.instance.showSystemUI = false;
-          VolumeController.instance.addListener((vol) {
-            _volume = vol;
-            _isMuted = _volume == 0.0;
-            notifyListeners();
-          });
-          _volume = await VolumeController.instance.getVolume();
+      if (_isMobile) {
+        _mobileBrightness = await ScreenBrightness().application;
+        VolumeController.instance.showSystemUI = false;
+        VolumeController.instance.addListener((vol) {
+          _volume = vol;
+          _isMuted = _volume == 0.0;
           notifyListeners();
-        }
+        });
+        _volume = await VolumeController.instance.getVolume();
+        notifyListeners();
       }
     } catch (_) {}
   }
@@ -476,31 +638,56 @@ class FEPlayerController extends ChangeNotifier {
   Future<void> seek(Duration targetPosition) async {
     final clamped = targetPosition < Duration.zero
         ? Duration.zero
-        : (targetPosition > _duration ? _duration : targetPosition);
+        : (_duration > Duration.zero && targetPosition > _duration
+            ? _duration
+            : targetPosition);
     await player.seek(clamped);
   }
 
-  // Double-tap Seek (-10s / +10s)
-  Future<void> seekRelative(int seconds) async {
+  // Relative Seek (configurable seconds)
+  Future<void> seekRelative(int seconds, {bool showBadge = true}) async {
     final newPos = _position + Duration(seconds: seconds);
     await seek(newPos);
 
-    if (seconds < 0) {
-      _showSeekLeftFeedback = true;
-      _seekLeftTimer?.cancel();
-      _seekLeftTimer = Timer(const Duration(milliseconds: 650), () {
-        _showSeekLeftFeedback = false;
-        notifyListeners();
-      });
+    if (showBadge) {
+      if (seconds < 0) {
+        _showSeekLeftFeedback = true;
+        _seekLeftTimer?.cancel();
+        _seekLeftTimer = Timer(const Duration(milliseconds: 650), () {
+          _showSeekLeftFeedback = false;
+          notifyListeners();
+        });
+      } else {
+        _showSeekRightFeedback = true;
+        _seekRightTimer?.cancel();
+        _seekRightTimer = Timer(const Duration(milliseconds: 650), () {
+          _showSeekRightFeedback = false;
+          notifyListeners();
+        });
+      }
     } else {
-      _showSeekRightFeedback = true;
-      _seekRightTimer?.cancel();
-      _seekRightTimer = Timer(const Duration(milliseconds: 650), () {
-        _showSeekRightFeedback = false;
-        notifyListeners();
-      });
+      final sign = seconds >= 0 ? '+' : '';
+      showOsd(
+        'Seek $sign${seconds}s (${formatDuration(newPos < Duration.zero ? Duration.zero : newPos)})',
+        icon: seconds >= 0 ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+      );
     }
     onUserInteraction();
+  }
+
+  // Frame Stepping (. and ,)
+  Future<void> frameStep({bool forward = true}) async {
+    if (_isPlaying) {
+      await player.pause();
+    }
+    // Step by ~1 frame (1/30s = 33ms) via seek for rock-solid compatibility across all media_kit versions
+    final stepMs = forward ? 33 : -33;
+    final target = _position + Duration(milliseconds: stepMs);
+    await seek(target);
+    showOsd(
+      forward ? 'Frame Step +1' : 'Frame Step -1',
+      icon: forward ? Icons.skip_next_rounded : Icons.skip_previous_rounded,
+    );
   }
 
   // Horizontal Drag to Seek
@@ -513,7 +700,8 @@ class FEPlayerController extends ChangeNotifier {
   }
 
   void updateHorizontalSeek(double deltaSeconds) {
-    final newSecs = (_dragSeekTarget.inSeconds + deltaSeconds).clamp(0, _duration.inSeconds.toDouble());
+    final newSecs = (_dragSeekTarget.inSeconds + deltaSeconds)
+        .clamp(0, _duration.inSeconds.toDouble());
     _dragSeekTarget = Duration(seconds: newSecs.toInt());
     notifyListeners();
   }
@@ -527,18 +715,21 @@ class FEPlayerController extends ChangeNotifier {
     }
   }
 
-  // Dynamic System Audio Volume Control
+  // Dynamic Audio Volume Control (0% - 150%)
   Future<void> setVolume(double value) async {
-    _volume = value.clamp(0.0, 1.0);
+    _volume = value.clamp(0.0, _isMobile ? 1.0 : maxVolume);
     _isMuted = _volume == 0.0;
+    if (_volume > 0.0) {
+      _volumeBeforeMute = _volume;
+    }
 
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    if (_isMobile) {
       try {
-        VolumeController.instance.setVolume(_volume);
+        VolumeController.instance.setVolume(_volume.clamp(0.0, 1.0));
       } catch (_) {}
     }
     await player.setVolume(_volume * 100.0);
-    
+
     // Trigger Vertical Volume HUD
     _showVolumeHud = true;
     notifyListeners();
@@ -557,23 +748,63 @@ class FEPlayerController extends ChangeNotifier {
   Future<void> toggleMute() async {
     if (_isMuted) {
       _isMuted = false;
-      await setVolume(_volume > 0 ? _volume : 0.5);
+      await setVolume(_volumeBeforeMute > 0 ? _volumeBeforeMute : 0.5);
     } else {
+      if (_volume > 0) _volumeBeforeMute = _volume;
       _isMuted = true;
       await setVolume(0);
     }
   }
 
-  // Dynamic Screen Brightness Control
-  Future<void> setBrightness(double value) async {
-    _brightness = value.clamp(0.05, 1.0);
+  // Dynamic Brightness Control
+  // Desktop: Real hardware video brightness (-100 to +100)
+  // Mobile: System/Application screen brightness (0.05 to 1.0)
+  Future<void> setBrightness(double normalizedValue) async {
+    if (_isDesktop) {
+      final val = ((normalizedValue.clamp(0.0, 1.0) * 200.0) - 100.0).round();
+      await setVideoBrightness(val);
+      return;
+    }
+
+    _mobileBrightness = normalizedValue.clamp(0.05, 1.0);
     try {
-      if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-        await ScreenBrightness().setApplicationScreenBrightness(_brightness);
+      if (_isMobile) {
+        await ScreenBrightness().setApplicationScreenBrightness(_mobileBrightness);
       }
     } catch (_) {}
 
-    // Trigger Vertical Brightness HUD
+    _triggerBrightnessHud();
+  }
+
+  Future<void> setVideoBrightness(int value) async {
+    _videoBrightness = value.clamp(-100, 100);
+    await _setEngineProperty('brightness', _videoBrightness.toString());
+    _triggerBrightnessHud();
+    showOsd(
+      'Brightness: ${_videoBrightness > 0 ? "+$_videoBrightness" : "$_videoBrightness"}',
+      icon: Icons.brightness_6_rounded,
+    );
+  }
+
+  Future<void> adjustBrightness(double deltaNormalized) async {
+    if (_isDesktop) {
+      // deltaNormalized of 0.025 => +5 brightness step
+      final step = (deltaNormalized * 200.0).round();
+      await setVideoBrightness(_videoBrightness + (step == 0 ? (deltaNormalized > 0 ? 1 : -1) : step));
+    } else {
+      await setBrightness(_mobileBrightness + deltaNormalized);
+    }
+  }
+
+  Future<void> adjustVideoBrightnessStep(int step) async {
+    if (_isDesktop) {
+      await setVideoBrightness(_videoBrightness + step);
+    } else {
+      await setBrightness(_mobileBrightness + (step / 100.0));
+    }
+  }
+
+  void _triggerBrightnessHud() {
     _showBrightnessHud = true;
     notifyListeners();
     _brightnessHudTimer?.cancel();
@@ -584,8 +815,230 @@ class FEPlayerController extends ChangeNotifier {
     onUserInteraction();
   }
 
-  Future<void> adjustBrightness(double delta) async {
-    await setBrightness(_brightness + delta);
+  // Video Equalizer (Contrast, Gamma, Saturation)
+  Future<void> setContrast(int value) async {
+    _contrast = value.clamp(-100, 100);
+    await _setEngineProperty('contrast', _contrast.toString());
+    showOsd('Contrast: ${_contrast > 0 ? "+$_contrast" : "$_contrast"}', icon: Icons.contrast_rounded);
+  }
+
+  Future<void> adjustContrast(int delta) async {
+    await setContrast(_contrast + delta);
+  }
+
+  Future<void> setGamma(int value) async {
+    _gamma = value.clamp(-100, 100);
+    await _setEngineProperty('gamma', _gamma.toString());
+    showOsd('Gamma: ${_gamma > 0 ? "+$_gamma" : "$_gamma"}', icon: Icons.tonality_rounded);
+  }
+
+  Future<void> adjustGamma(int delta) async {
+    await setGamma(_gamma + delta);
+  }
+
+  Future<void> setSaturation(int value) async {
+    _saturation = value.clamp(-100, 100);
+    await _setEngineProperty('saturation', _saturation.toString());
+    showOsd('Saturation: ${_saturation > 0 ? "+$_saturation" : "$_saturation"}', icon: Icons.color_lens_rounded);
+  }
+
+  Future<void> adjustSaturation(int delta) async {
+    await setSaturation(_saturation + delta);
+  }
+
+  Future<void> resetVideoEqualizer() async {
+    _videoBrightness = 0;
+    _contrast = 0;
+    _gamma = 0;
+    _saturation = 0;
+    await _setEngineProperty('brightness', '0');
+    await _setEngineProperty('contrast', '0');
+    await _setEngineProperty('gamma', '0');
+    await _setEngineProperty('saturation', '0');
+    showOsd('Video Equalizer Reset', icon: Icons.restart_alt_rounded);
+  }
+
+  // Video Geometry: Zoom, Pan, Rotate, Aspect Ratio
+  Future<void> setZoom(double value) async {
+    _videoZoom = value.clamp(-2.0, 3.0);
+    await _setEngineProperty('video-zoom', _videoZoom.toStringAsFixed(2));
+    showOsd('Zoom: ${(_videoZoom * 100).round()}%', icon: Icons.zoom_in_rounded);
+  }
+
+  Future<void> adjustZoom(double delta) async {
+    await setZoom(_videoZoom + delta);
+  }
+
+  Future<void> adjustPan(double dx, double dy) async {
+    _videoPanX = (_videoPanX + dx).clamp(-1.0, 1.0);
+    _videoPanY = (_videoPanY + dy).clamp(-1.0, 1.0);
+    await _setEngineProperty('video-pan-x', _videoPanX.toStringAsFixed(2));
+    await _setEngineProperty('video-pan-y', _videoPanY.toStringAsFixed(2));
+    showOsd('Pan: (${_videoPanX.toStringAsFixed(1)}, ${_videoPanY.toStringAsFixed(1)})', icon: Icons.open_with_rounded);
+  }
+
+  Future<void> rotateVideo90() async {
+    _videoRotate = (_videoRotate + 90) % 360;
+    await _setEngineProperty('video-rotate', _videoRotate.toString());
+    showOsd('Rotate: $_videoRotate°', icon: Icons.rotate_right_rounded);
+  }
+
+  Future<void> resetVideoGeometry() async {
+    _videoZoom = 0.0;
+    _videoPanX = 0.0;
+    _videoPanY = 0.0;
+    _videoRotate = 0;
+    _aspectRatioIndex = 0;
+    await _setEngineProperty('video-zoom', '0');
+    await _setEngineProperty('video-pan-x', '0');
+    await _setEngineProperty('video-pan-y', '0');
+    await _setEngineProperty('video-rotate', '0');
+    await _setEngineProperty('video-aspect-override', 'no');
+    showOsd('Video Geometry Reset', icon: Icons.fit_screen_rounded);
+  }
+
+  Future<void> cycleAspectRatio() async {
+    _aspectRatioIndex = (_aspectRatioIndex + 1) % _aspectRatios.length;
+    await _setEngineProperty('video-aspect-override', _aspectRatios[_aspectRatioIndex]);
+    showOsd('Aspect Ratio: $aspectRatioLabel', icon: Icons.aspect_ratio_rounded);
+  }
+
+  // Filters & Hardware Decoding
+  Future<void> toggleHwdec() async {
+    _hwdecEnabled = !_hwdecEnabled;
+    await _setEngineProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no');
+    showOsd('Hardware Decoding: ${_hwdecEnabled ? "AUTO" : "OFF"}', icon: Icons.memory_rounded);
+  }
+
+  Future<void> toggleDeinterlace() async {
+    _deinterlaceEnabled = !_deinterlaceEnabled;
+    await _setEngineProperty('deinterlace', _deinterlaceEnabled ? 'yes' : 'no');
+    showOsd('Deinterlace: ${_deinterlaceEnabled ? "ON" : "OFF"}', icon: Icons.deblur_rounded);
+  }
+
+  Future<void> toggleDeband() async {
+    _debandEnabled = !_debandEnabled;
+    await _setEngineProperty('deband', _debandEnabled ? 'yes' : 'no');
+    showOsd('Deband: ${_debandEnabled ? "ON" : "OFF"}', icon: Icons.gradient_rounded);
+  }
+
+  Future<void> toggleAlwaysOnTop() async {
+    if (!_isDesktop) return;
+    _alwaysOnTop = !_alwaysOnTop;
+    await windowManager.setAlwaysOnTop(_alwaysOnTop);
+    showOsd('Always On Top: ${_alwaysOnTop ? "ON" : "OFF"}', icon: Icons.push_pin_rounded);
+  }
+
+  // Looping (A-B Loop & File Loop)
+  void toggleABLoop() {
+    if (_abLoopA == null) {
+      _abLoopA = _position;
+      _abLoopB = null;
+      showOsd('A-B Loop: A set (${formatDuration(_abLoopA!)})', icon: Icons.repeat_rounded);
+    } else if (_abLoopB == null) {
+      if (_position > _abLoopA!) {
+        _abLoopB = _position;
+        showOsd(
+          'A-B Loop: ${formatDuration(_abLoopA!)} → ${formatDuration(_abLoopB!)}',
+          icon: Icons.repeat_on_rounded,
+        );
+      } else {
+        _abLoopA = null;
+        _abLoopB = null;
+        showOsd('A-B Loop Cleared', icon: Icons.repeat_rounded);
+      }
+    } else {
+      _abLoopA = null;
+      _abLoopB = null;
+      showOsd('A-B Loop Cleared', icon: Icons.repeat_rounded);
+    }
+  }
+
+  Future<void> toggleLoopFile() async {
+    _loopFile = !_loopFile;
+    await player.setPlaylistMode(_loopFile ? PlaylistMode.single : PlaylistMode.none);
+    showOsd('Loop File: ${_loopFile ? "ON" : "OFF"}', icon: Icons.loop_rounded);
+  }
+
+  // Subtitle & Audio Track Cycling + Sync Delays
+  Future<void> toggleSubVisibility() async {
+    _subVisible = !_subVisible;
+    await _setEngineProperty('sub-visibility', _subVisible ? 'yes' : 'no');
+    showOsd('Subtitles: ${_subVisible ? "Visible" : "Hidden"}', icon: Icons.subtitles_rounded);
+  }
+
+  Future<void> adjustSubDelay(double delta) async {
+    _subDelay = double.parse((_subDelay + delta).toStringAsFixed(1));
+    await _setEngineProperty('sub-delay', _subDelay.toString());
+    showOsd('Subtitle Delay: ${_subDelay >= 0 ? "+" : ""}${_subDelay.toStringAsFixed(1)}s', icon: Icons.closed_caption_rounded);
+  }
+
+  Future<void> adjustSubScale(double delta) async {
+    _subScale = double.parse((_subScale + delta).clamp(0.3, 3.0).toStringAsFixed(1));
+    await _setEngineProperty('sub-scale', _subScale.toString());
+    showOsd('Subtitle Scale: ${_subScale.toStringAsFixed(1)}x', icon: Icons.format_size_rounded);
+  }
+
+  Future<void> adjustAudioDelay(double delta) async {
+    _audioDelay = double.parse((_audioDelay + delta).toStringAsFixed(1));
+    await _setEngineProperty('audio-delay', _audioDelay.toString());
+    showOsd('Audio Delay: ${_audioDelay >= 0 ? "+" : ""}${_audioDelay.toStringAsFixed(1)}s', icon: Icons.audiotrack_rounded);
+  }
+
+  Future<void> cycleSubtitleTrack({bool reverse = false}) async {
+    final subs = _tracks.subtitle.where((t) => t.id != 'auto').toList();
+    if (subs.isEmpty) {
+      showOsd('No Subtitle Tracks', icon: Icons.subtitles_off_rounded);
+      return;
+    }
+    final currentIdx = subs.indexWhere((t) => t.id == _selectedSubtitleTrack.id);
+    final nextIdx = reverse
+        ? (currentIdx <= 0 ? subs.length - 1 : currentIdx - 1)
+        : (currentIdx + 1) % subs.length;
+    final next = subs[nextIdx];
+    await setSubtitleTrack(next);
+    final label = next.id == 'no'
+        ? 'Off'
+        : (next.title ?? next.language ?? 'Track ${next.id}');
+    showOsd('Subtitle: $label', icon: Icons.subtitles_rounded);
+  }
+
+  Future<void> cycleAudioTrack() async {
+    final audios = _tracks.audio.where((t) => t.id != 'auto' && t.id != 'no').toList();
+    if (audios.isEmpty) {
+      showOsd('No Audio Tracks', icon: Icons.audiotrack_rounded);
+      return;
+    }
+    final currentIdx = audios.indexWhere((t) => t.id == _selectedAudioTrack.id);
+    final next = audios[(currentIdx + 1) % audios.length];
+    await setAudioTrack(next);
+    final label = next.title ?? next.language ?? 'Track ${next.id}';
+    showOsd('Audio: $label', icon: Icons.audiotrack_rounded);
+  }
+
+  // Screenshot via hardware video engine
+  Future<void> takeScreenshot({bool includeSubtitles = true}) async {
+    try {
+      final bytes = await player.screenshot(includeLibassSubtitles: includeSubtitles);
+      if (bytes == null) {
+        showOsd('Screenshot unavailable', icon: Icons.camera_alt_rounded);
+        return;
+      }
+      final docs = await getApplicationDocumentsDirectory();
+      final shotDir = Directory(
+        '${docs.path}${Platform.pathSeparator}FEPlayer_Media${Platform.pathSeparator}Screenshots',
+      );
+      if (!await shotDir.exists()) {
+        await shotDir.create(recursive: true);
+      }
+      final ts = DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
+      final file = File('${shotDir.path}${Platform.pathSeparator}FEPlayer_$ts.png');
+      await file.writeAsBytes(bytes);
+      showOsd('Screenshot saved', icon: Icons.camera_alt_rounded);
+    } catch (e) {
+      debugPrint('Screenshot error: $e');
+      showOsd('Screenshot failed', icon: Icons.error_outline_rounded);
+    }
   }
 
   // Screen Rotation Toggle (Portrait <-> Landscape)
@@ -611,7 +1064,7 @@ class FEPlayerController extends ChangeNotifier {
   Future<void> toggleFullscreen() async {
     _isFullscreen = !_isFullscreen;
 
-    if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+    if (_isDesktop) {
       await windowManager.setFullScreen(_isFullscreen);
     } else {
       // Mobile Responsive Orientation & Immersive System Mode
@@ -631,7 +1084,7 @@ class FEPlayerController extends ChangeNotifier {
   }
 
   Future<void> _restoreOrientationAndBars() async {
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    if (_isMobile) {
       await SystemChrome.setPreferredOrientations([
         DeviceOrientation.portraitUp,
         DeviceOrientation.landscapeLeft,
@@ -643,9 +1096,27 @@ class FEPlayerController extends ChangeNotifier {
 
   // Playback Rate / Speed
   Future<void> setPlaybackRate(double speed) async {
-    _playbackSpeed = speed;
-    await player.setRate(speed);
+    _playbackSpeed = double.parse(speed.clamp(0.25, 4.0).toStringAsFixed(2));
+    await player.setRate(_playbackSpeed);
+    showOsd('Speed: ${_playbackSpeed}x', icon: Icons.speed_rounded);
     notifyListeners();
+  }
+
+  // Click/Press & Hold on screen -> temporary 2.0x speed
+  Future<void> startHoldSpeedBoost() async {
+    if (_isHoldSpeedBoost || !_isPlaying) return;
+    _speedBeforeHold = _playbackSpeed;
+    _isHoldSpeedBoost = true;
+    notifyListeners();
+    await player.setRate(2.0);
+  }
+
+  Future<void> endHoldSpeedBoost() async {
+    if (!_isHoldSpeedBoost) return;
+    _isHoldSpeedBoost = false;
+    final restoreSpeed = _speedBeforeHold;
+    notifyListeners();
+    await player.setRate(restoreSpeed);
   }
 
   // Audio Track / Dual Language Switching
@@ -662,7 +1133,7 @@ class FEPlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Load external subtitle (.srt / .vtt)
+  // Load external subtitle (.srt / .vtt / .ass / .ssa)
   Future<void> loadExternalSubtitle() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -672,6 +1143,7 @@ class FEPlayerController extends ChangeNotifier {
       final file = result.files.single;
       if (!kIsWeb && file.path != null) {
         await player.setSubtitleTrack(SubtitleTrack.uri(file.path!, title: file.name));
+        showOsd('Loaded Subtitle: ${file.name}', icon: Icons.subtitles_rounded);
         notifyListeners();
       }
     }
@@ -683,6 +1155,24 @@ class FEPlayerController extends ChangeNotifier {
       _currentPlaylistIndex = index;
       final item = _playlist[index];
       await loadMedia(item.pathOrUrl, name: item.title);
+    }
+  }
+
+  Future<void> playNext() async {
+    if (_playlist.isEmpty) return;
+    final next = _currentPlaylistIndex + 1;
+    if (next < _playlist.length) {
+      await playPlaylistItem(next);
+      showOsd('Next: ${_playlist[next].title}', icon: Icons.skip_next_rounded);
+    }
+  }
+
+  Future<void> playPrevious() async {
+    if (_playlist.isEmpty) return;
+    final prev = _currentPlaylistIndex - 1;
+    if (prev >= 0) {
+      await playPlaylistItem(prev);
+      showOsd('Previous: ${_playlist[prev].title}', icon: Icons.skip_previous_rounded);
     }
   }
 
@@ -707,7 +1197,10 @@ class FEPlayerController extends ChangeNotifier {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         withData: kIsWeb,
-        allowedExtensions: ['mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'wmv', 'mp3', 'm4v', 'ts'],
+        allowedExtensions: [
+          'mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'wmv',
+          'mp3', 'm4v', 'ts', 'flac', 'wav', 'ogg', 'm4a', '3gp',
+        ],
       );
 
       if (result != null && result.files.isNotEmpty) {
@@ -738,6 +1231,8 @@ class FEPlayerController extends ChangeNotifier {
   // Load URL or File Path
   Future<void> loadMedia(String pathOrUrl, {String? name}) async {
     _fileName = name ?? pathOrUrl.split('/').last.split('\\').last;
+    _abLoopA = null;
+    _abLoopB = null;
     _isPlayerActive = true;
     _controlsVisible = true;
     _startHideControlsTimer();
@@ -750,28 +1245,227 @@ class FEPlayerController extends ChangeNotifier {
 
   // Handle Keyboard Shortcuts
   void handleKeyEvent(KeyEvent event) {
-    if (event is KeyDownEvent) {
-      if (event.logicalKey == LogicalKeyboardKey.space) {
-        togglePlayPause();
-      } else if (event.logicalKey == LogicalKeyboardKey.keyF ||
-          event.logicalKey == LogicalKeyboardKey.f11) {
-        toggleFullscreen();
-      } else if (event.logicalKey == LogicalKeyboardKey.keyM) {
-        toggleMute();
-      } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-        seekRelative(-10);
-      } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-        seekRelative(10);
-      } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return;
+
+    final key = event.logicalKey;
+    final ctrl = HardwareKeyboard.instance.isControlPressed;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final alt = HardwareKeyboard.instance.isAltPressed;
+    final isRepeat = event is KeyRepeatEvent;
+
+    // --- Arrows with Modifiers ---
+    if (key == LogicalKeyboardKey.arrowUp) {
+      if (ctrl) {
+        adjustVideoBrightnessStep(5);
+      } else if (alt) {
+        adjustPan(0, 0.05);
+      } else {
         adjustVolume(0.05);
-      } else if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      }
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      if (ctrl) {
+        adjustVideoBrightnessStep(-5);
+      } else if (alt) {
+        adjustPan(0, -0.05);
+      } else {
         adjustVolume(-0.05);
-      } else if (event.logicalKey == LogicalKeyboardKey.keyL) {
+      }
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      if (alt) {
+        adjustPan(0.05, 0);
+      } else if (shift) {
+        seekRelative(-1, showBadge: false);
+      } else if (ctrl) {
+        seekRelative(-30, showBadge: false);
+      } else {
+        seekRelative(-5);
+      }
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      if (alt) {
+        adjustPan(-0.05, 0);
+      } else if (shift) {
+        seekRelative(1, showBadge: false);
+      } else if (ctrl) {
+        seekRelative(30, showBadge: false);
+      } else {
+        seekRelative(5);
+      }
+      return;
+    }
+
+    // --- Video Equalizer (1-8 keys) ---
+    if (key == LogicalKeyboardKey.digit1 && !ctrl && !alt) {
+      adjustContrast(-2);
+      return;
+    }
+    if (key == LogicalKeyboardKey.digit2 && !ctrl && !alt) {
+      adjustContrast(2);
+      return;
+    }
+    if (key == LogicalKeyboardKey.digit3 && !ctrl && !alt && !shift) {
+      adjustVideoBrightnessStep(-2);
+      return;
+    }
+    if (key == LogicalKeyboardKey.digit4 && !ctrl && !alt) {
+      adjustVideoBrightnessStep(2);
+      return;
+    }
+    if (key == LogicalKeyboardKey.digit5 && !ctrl && !alt) {
+      adjustGamma(-2);
+      return;
+    }
+    if (key == LogicalKeyboardKey.digit6 && !ctrl && !alt) {
+      adjustGamma(2);
+      return;
+    }
+    if (key == LogicalKeyboardKey.digit7 && !ctrl && !alt) {
+      adjustSaturation(-2);
+      return;
+    }
+    if (key == LogicalKeyboardKey.digit8 && !ctrl && !alt) {
+      adjustSaturation(2);
+      return;
+    }
+    if (key == LogicalKeyboardKey.digit9 && !ctrl && !alt) {
+      adjustVolume(-0.02);
+      return;
+    }
+    if (key == LogicalKeyboardKey.digit0) {
+      if (ctrl) {
+        resetVideoEqualizer();
+      } else if (!alt) {
+        adjustVolume(0.02);
+      }
+      return;
+    }
+
+    // --- Zoom & Audio Delay (+ / -) ---
+    if (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.add || key == LogicalKeyboardKey.numpadAdd) {
+      if (alt) {
+        adjustZoom(0.1);
+      } else if (ctrl) {
+        adjustAudioDelay(0.1);
+      }
+      return;
+    }
+    if (key == LogicalKeyboardKey.minus || key == LogicalKeyboardKey.numpadSubtract) {
+      if (alt) {
+        adjustZoom(-0.1);
+      } else if (ctrl) {
+        adjustAudioDelay(-0.1);
+      }
+      return;
+    }
+
+    // --- Playback Speed ([ ] { } Backspace) ---
+    if (key == LogicalKeyboardKey.bracketLeft) {
+      setPlaybackRate(shift ? _playbackSpeed * 0.5 : _playbackSpeed / 1.1);
+      return;
+    }
+    if (key == LogicalKeyboardKey.bracketRight) {
+      setPlaybackRate(shift ? _playbackSpeed * 2.0 : _playbackSpeed * 1.1);
+      return;
+    }
+    if (key == LogicalKeyboardKey.backspace) {
+      if (alt) {
+        resetVideoGeometry();
+      } else {
+        setPlaybackRate(1.0);
+      }
+      return;
+    }
+
+    // --- Frame Stepping & Playlist Next/Prev (. , > <) ---
+    if (key == LogicalKeyboardKey.period) {
+      if (shift) {
+        if (!isRepeat) playNext();
+      } else {
+        frameStep(forward: true);
+      }
+      return;
+    }
+    if (key == LogicalKeyboardKey.comma) {
+      if (shift) {
+        if (!isRepeat) playPrevious();
+      } else {
+        frameStep(forward: false);
+      }
+      return;
+    }
+
+    // --- Subtitle Delay & Scale (z, x, Shift+G, Shift+F) ---
+    if (key == LogicalKeyboardKey.keyZ && !ctrl && !alt) {
+      adjustSubDelay(-0.1);
+      return;
+    }
+    if (key == LogicalKeyboardKey.keyX && !ctrl && !alt) {
+      adjustSubDelay(0.1);
+      return;
+    }
+    if (key == LogicalKeyboardKey.keyG && shift && !ctrl && !alt) {
+      adjustSubScale(0.1);
+      return;
+    }
+    if (key == LogicalKeyboardKey.keyF && shift && !ctrl && !alt) {
+      adjustSubScale(-0.1);
+      return;
+    }
+
+    // Non-repeating toggle/action shortcuts below
+    if (isRepeat) return;
+
+    if (key == LogicalKeyboardKey.space || (key == LogicalKeyboardKey.keyP && !ctrl && !alt)) {
+      togglePlayPause();
+    } else if ((key == LogicalKeyboardKey.keyF && !shift && !ctrl && !alt) ||
+        key == LogicalKeyboardKey.f11) {
+      toggleFullscreen();
+    } else if (key == LogicalKeyboardKey.keyM && !ctrl && !alt) {
+      toggleMute();
+    } else if (key == LogicalKeyboardKey.home) {
+      seek(Duration.zero);
+      showOsd('Seek to Start (00:00)', icon: Icons.first_page_rounded);
+    } else if (key == LogicalKeyboardKey.keyA && shift && !ctrl && !alt) {
+      cycleAspectRatio();
+    } else if (key == LogicalKeyboardKey.digit3 && shift && !ctrl && !alt) {
+      // '#' key cycles audio track
+      cycleAudioTrack();
+    } else if (key == LogicalKeyboardKey.keyJ && !ctrl && !alt) {
+      cycleSubtitleTrack(reverse: shift);
+    } else if (key == LogicalKeyboardKey.keyV && !ctrl && !alt) {
+      toggleSubVisibility();
+    } else if (key == LogicalKeyboardKey.keyS && !ctrl && !alt) {
+      takeScreenshot(includeSubtitles: !shift);
+    } else if (key == LogicalKeyboardKey.keyR && ctrl) {
+      rotateVideo90();
+    } else if (key == LogicalKeyboardKey.keyH && ctrl) {
+      toggleHwdec();
+    } else if (key == LogicalKeyboardKey.keyD && !ctrl && !alt) {
+      toggleDeinterlace();
+    } else if (key == LogicalKeyboardKey.keyB && !ctrl && !alt) {
+      toggleDeband();
+    } else if (key == LogicalKeyboardKey.keyT && shift && !ctrl && !alt) {
+      toggleAlwaysOnTop();
+    } else if (key == LogicalKeyboardKey.keyL) {
+      if (ctrl) {
         toggleSidebar();
-      } else if (event.logicalKey == LogicalKeyboardKey.escape) {
-        if (_isPlayerActive) {
-          closePlayer();
-        }
+      } else if (shift) {
+        toggleLoopFile();
+      } else {
+        toggleABLoop();
+      }
+    } else if (key == LogicalKeyboardKey.keyQ && !ctrl && !alt) {
+      closePlayer();
+    } else if (key == LogicalKeyboardKey.escape) {
+      if (_isFullscreen) {
+        toggleFullscreen();
+      } else if (_isPlayerActive) {
+        closePlayer();
       }
     }
   }
@@ -796,6 +1490,7 @@ class FEPlayerController extends ChangeNotifier {
     _seekLeftTimer?.cancel();
     _seekRightTimer?.cancel();
     _sleepCountdownTimer?.cancel();
+    _osdTimer?.cancel();
     player.dispose();
     super.dispose();
   }

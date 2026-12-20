@@ -1,10 +1,16 @@
+import 'dart:io';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_theme.dart';
 import '../controllers/player_controller.dart';
+import 'audio_subtitle_dialog.dart';
 import 'glass_card.dart';
+import 'video_controls_sheet.dart';
 
 class VideoViewport extends StatefulWidget {
   const VideoViewport({super.key});
@@ -21,31 +27,155 @@ class _VideoViewportState extends State<VideoViewport> {
   bool _isVerticalLeftDrag = false;
   bool _isVerticalRightDrag = false;
 
+  bool get _isDesktop =>
+      !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+
+  Future<void> _showPlayerContextMenu(
+    BuildContext context,
+    Offset globalPosition,
+    FEPlayerController controller,
+  ) async {
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final selected = await showMenu<String>(
+      context: context,
+      color: const Color(0xF00B1120),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: Colors.white.withOpacity(0.16)),
+      ),
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        _menuItem('play', controller.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            controller.isPlaying ? 'Pause (Space)' : 'Play (Space)'),
+        _menuItem('open', Icons.folder_open_rounded, 'Open Media File...'),
+        const PopupMenuDivider(height: 8),
+        _menuItem('tracks', Icons.subtitles_rounded, 'Audio & Subtitles...'),
+        _menuItem('engine', Icons.tune_rounded, 'Video Equalizer & Controls...'),
+        _menuItem('aspect', Icons.aspect_ratio_rounded, 'Aspect Ratio: ${controller.aspectRatioLabel} (Shift+A)'),
+        _menuItem('rotate', Icons.rotate_right_rounded, 'Rotate 90° (${controller.videoRotate}°)'),
+        const PopupMenuDivider(height: 8),
+        _menuItem('ab', Icons.repeat_rounded, controller.abLoopA == null ? 'Set A-B Loop (L)' : 'A-B Loop Active (L)'),
+        _menuItem('loop', Icons.loop_rounded, 'Loop File: ${controller.loopFile ? "ON" : "OFF"}'),
+        _menuItem('shot', Icons.camera_alt_rounded, 'Take Screenshot (S)'),
+        const PopupMenuDivider(height: 8),
+        _menuItem('ontop', Icons.push_pin_rounded, 'Always On Top: ${controller.alwaysOnTop ? "ON" : "OFF"}'),
+        _menuItem('fs', controller.isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+            controller.isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'),
+      ],
+    );
+
+    if (!context.mounted || selected == null) return;
+    switch (selected) {
+      case 'play':
+        controller.togglePlayPause();
+        break;
+      case 'open':
+        controller.openFile();
+        break;
+      case 'tracks':
+        AudioSubtitleDialog.show(context);
+        break;
+      case 'engine':
+        VideoControlsSheet.show(context);
+        break;
+      case 'aspect':
+        controller.cycleAspectRatio();
+        break;
+      case 'rotate':
+        controller.rotateVideo90();
+        break;
+      case 'ab':
+        controller.toggleABLoop();
+        break;
+      case 'loop':
+        controller.toggleLoopFile();
+        break;
+      case 'shot':
+        controller.takeScreenshot(includeSubtitles: true);
+        break;
+      case 'ontop':
+        controller.toggleAlwaysOnTop();
+        break;
+      case 'fs':
+        controller.toggleFullscreen();
+        break;
+    }
+  }
+
+  PopupMenuItem<String> _menuItem(String value, IconData icon, String label) {
+    return PopupMenuItem<String>(
+      value: value,
+      height: 36,
+      child: Row(
+        children: [
+          Icon(icon, size: 16, color: AppTheme.neonCyan),
+          const SizedBox(width: 10),
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w500),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<FEPlayerController>();
     final size = MediaQuery.of(context).size;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        controller.toggleControlsVisibility();
-      },
-      onDoubleTapDown: (details) {
-        final screenWidth = size.width;
-        final tapX = details.globalPosition.dx;
-
-        if (tapX < screenWidth * 0.45) {
-          // Double Tap Left: -10s
-          controller.seekRelative(-10);
-        } else if (tapX > screenWidth * 0.55) {
-          // Double Tap Right: +10s
-          controller.seekRelative(10);
-        } else {
-          // Double Tap Center: Play / Pause
-          controller.togglePlayPause();
+    return Listener(
+      onPointerSignal: (pointerSignal) {
+        if (pointerSignal is PointerScrollEvent) {
+          final isUp = pointerSignal.scrollDelta.dy < 0;
+          final ctrl = HardwareKeyboard.instance.isControlPressed;
+          if (ctrl) {
+            controller.adjustZoom(isUp ? 0.1 : -0.1);
+          } else {
+            controller.adjustVolume(isUp ? 0.05 : -0.05);
+          }
         }
       },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onSecondaryTapDown: (details) {
+          _showPlayerContextMenu(context, details.globalPosition, controller);
+        },
+        onLongPressStart: (_) {
+          controller.startHoldSpeedBoost();
+        },
+        onLongPressEnd: (_) {
+          controller.endHoldSpeedBoost();
+        },
+        onLongPressCancel: () {
+          controller.endHoldSpeedBoost();
+        },
+        onTap: () {
+          controller.toggleControlsVisibility();
+        },
+        onDoubleTapDown: (details) {
+          if (_isDesktop) {
+            // Desktop convention: Double-click toggles Fullscreen
+            controller.toggleFullscreen();
+            return;
+          }
+          final screenWidth = size.width;
+          final tapX = details.globalPosition.dx;
+
+          if (tapX < screenWidth * 0.45) {
+            // Double Tap Left: -10s
+            controller.seekRelative(-10);
+          } else if (tapX > screenWidth * 0.55) {
+            // Double Tap Right: +10s
+            controller.seekRelative(10);
+          } else {
+            // Double Tap Center: Play / Pause
+            controller.togglePlayPause();
+          }
+        },
       onPanStart: (details) {
         _dragStartX = details.globalPosition.dx;
         _dragStartY = details.globalPosition.dy;
@@ -185,13 +315,15 @@ class _VideoViewportState extends State<VideoViewport> {
             left: 20,
             top: size.height * 0.28,
             bottom: size.height * 0.28,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 250),
-              opacity: controller.showBrightnessHud ? 1.0 : 0.0,
-              child: _buildVerticalSliderHud(
-                icon: Icons.brightness_6_rounded,
-                value: controller.brightness,
-                label: "${(controller.brightness * 100).toInt()}%",
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 250),
+                opacity: controller.showBrightnessHud ? 1.0 : 0.0,
+                child: _buildVerticalSliderHud(
+                  icon: Icons.brightness_6_rounded,
+                  value: controller.brightness,
+                  label: controller.brightnessLabel,
+                ),
               ),
             ),
           ),
@@ -201,24 +333,104 @@ class _VideoViewportState extends State<VideoViewport> {
             right: 20,
             top: size.height * 0.28,
             bottom: size.height * 0.28,
-            child: AnimatedOpacity(
-              duration: const Duration(milliseconds: 250),
-              opacity: controller.showVolumeHud ? 1.0 : 0.0,
-              child: _buildVerticalSliderHud(
-                icon: controller.isMuted
-                    ? Icons.volume_off_rounded
-                    : (controller.volume > 0.5
-                        ? Icons.volume_up_rounded
-                        : Icons.volume_down_rounded),
-                value: controller.isMuted ? 0.0 : controller.volume,
-                label: controller.isMuted
-                    ? "Muted"
-                    : "${(controller.volume * 100).toInt()}%",
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 250),
+                opacity: controller.showVolumeHud ? 1.0 : 0.0,
+                child: _buildVerticalSliderHud(
+                  icon: controller.isMuted
+                      ? Icons.volume_off_rounded
+                      : (controller.volume > 0.5
+                          ? Icons.volume_up_rounded
+                          : Icons.volume_down_rounded),
+                  value: controller.isMuted
+                      ? 0.0
+                      : (controller.volume / FEPlayerController.maxVolume).clamp(0.0, 1.0),
+                  label: controller.isMuted
+                      ? "Muted"
+                      : "${(controller.volume * 100).round()}%",
+                ),
+              ),
+            ),
+          ),
+
+          // 7. Top-Center 2x Hold-Speed Boost Pill
+          if (controller.isHoldSpeedBoost)
+            Positioned(
+              top: 72,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: GlassCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    borderRadius: BorderRadius.circular(24),
+                    color: const Color(0xE60B1120),
+                    borderColor: AppTheme.neonCyan.withOpacity(0.65),
+                    shadows: AppTheme.cyanGlow,
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          "2x",
+                          style: TextStyle(
+                            color: AppTheme.neonCyan,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            fontFamily: 'monospace',
+                          ),
+                        ),
+                        SizedBox(width: 6),
+                        Icon(Icons.fast_forward_rounded, color: Colors.white, size: 18),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // 8. Top-Center FE Player Glassmorphism OSD Pill (for video engine actions)
+          Positioned(
+            top: controller.isHoldSpeedBoost ? 118 : 72,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Center(
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 200),
+                  opacity: controller.showOsdPill ? 1.0 : 0.0,
+                  child: controller.osdMessage.isEmpty
+                      ? const SizedBox.shrink()
+                      : GlassCard(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          borderRadius: BorderRadius.circular(24),
+                          color: const Color(0xD90F172A),
+                          borderColor: AppTheme.neonCyan.withOpacity(0.45),
+                          shadows: AppTheme.cyanGlow,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(controller.osdIcon, color: AppTheme.neonCyan, size: 18),
+                              const SizedBox(width: 8),
+                              Text(
+                                controller.osdMessage,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                ),
               ),
             ),
           ),
         ],
       ),
+    ),
     );
   }
 
