@@ -1,5 +1,5 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -26,9 +26,39 @@ class _VideoViewportState extends State<VideoViewport> {
   bool _isHorizontalDrag = false;
   bool _isVerticalLeftDrag = false;
   bool _isVerticalRightDrag = false;
+  DateTime? _lastDesktopTapAt;
+  Timer? _desktopSingleTapTimer;
 
   bool get _isDesktop =>
       !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+
+  @override
+  void dispose() {
+    _desktopSingleTapTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleDesktopTap(FEPlayerController controller) {
+    final now = DateTime.now();
+    if (_lastDesktopTapAt != null &&
+        now.difference(_lastDesktopTapAt!).inMilliseconds < 230) {
+      _desktopSingleTapTimer?.cancel();
+      _desktopSingleTapTimer = null;
+      _lastDesktopTapAt = null;
+      controller.toggleFullscreen();
+      return;
+    }
+
+    _lastDesktopTapAt = now;
+    _desktopSingleTapTimer?.cancel();
+    _desktopSingleTapTimer = Timer(const Duration(milliseconds: 210), () {
+      _desktopSingleTapTimer = null;
+      _lastDesktopTapAt = null;
+      if (mounted) {
+        controller.togglePlayPause();
+      }
+    });
+  }
 
   Future<void> _showPlayerContextMenu(
     BuildContext context,
@@ -38,7 +68,13 @@ class _VideoViewportState extends State<VideoViewport> {
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final selected = await showMenu<String>(
       context: context,
-      color: const Color(0xF00B1120),
+      color: const Color(0xF50B1120),
+      popUpAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 120),
+        reverseDuration: Duration(milliseconds: 90),
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: Colors.white.withOpacity(0.16)),
@@ -124,7 +160,15 @@ class _VideoViewportState extends State<VideoViewport> {
 
   @override
   Widget build(BuildContext context) {
-    final controller = context.watch<FEPlayerController>();
+    // Select only HUD/overlay flags so playback position ticks never rebuild VideoViewport
+    context.select<FEPlayerController, String>((c) =>
+        '${c.showPlayPauseOverlay}|${c.isOverlayPlayIcon}|'
+        '${c.showSeekLeftFeedback}|${c.showSeekRightFeedback}|'
+        '${c.isDraggingSeek}|${c.dragSeekTarget.inSeconds}|'
+        '${c.showBrightnessHud}|${c.brightness}|'
+        '${c.showVolumeHud}|${c.isMuted}|${c.volume}|'
+        '${c.isHoldSpeedBoost}|${c.showOsdPill}|${c.osdMessage}');
+    final controller = context.read<FEPlayerController>();
     final size = MediaQuery.of(context).size;
 
     return Listener(
@@ -154,28 +198,29 @@ class _VideoViewportState extends State<VideoViewport> {
           controller.endHoldSpeedBoost();
         },
         onTap: () {
-          controller.toggleControlsVisibility();
-        },
-        onDoubleTapDown: (details) {
           if (_isDesktop) {
-            // Desktop convention: Double-click toggles Fullscreen
-            controller.toggleFullscreen();
-            return;
-          }
-          final screenWidth = size.width;
-          final tapX = details.globalPosition.dx;
-
-          if (tapX < screenWidth * 0.45) {
-            // Double Tap Left: -10s
-            controller.seekRelative(-10);
-          } else if (tapX > screenWidth * 0.55) {
-            // Double Tap Right: +10s
-            controller.seekRelative(10);
+            _handleDesktopTap(controller);
           } else {
-            // Double Tap Center: Play / Pause
-            controller.togglePlayPause();
+            controller.toggleControlsVisibility();
           }
         },
+        onDoubleTapDown: _isDesktop
+            ? null
+            : (details) {
+                final screenWidth = size.width;
+                final tapX = details.globalPosition.dx;
+
+                if (tapX < screenWidth * 0.45) {
+                  // Double Tap Left: -10s
+                  controller.seekRelative(-10);
+                } else if (tapX > screenWidth * 0.55) {
+                  // Double Tap Right: +10s
+                  controller.seekRelative(10);
+                } else {
+                  // Double Tap Center: Play / Pause
+                  controller.togglePlayPause();
+                }
+              },
       onPanStart: (details) {
         _dragStartX = details.globalPosition.dx;
         _dragStartY = details.globalPosition.dy;
@@ -233,35 +278,33 @@ class _VideoViewportState extends State<VideoViewport> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // 1. Hardware-Accelerated Video Surface
-          Container(
-            color: Colors.black,
-            child: Center(
-              child: Video(
-                controller: controller.videoController,
-                controls: NoVideoControls,
-                fit: BoxFit.contain,
-              ),
-            ),
-          ),
+          // 1. Hardware-Accelerated Video Surface (isolated from HUD rebuilds)
+          const _VideoSurface(),
 
           // 2. Play / Pause Center Flash Animation
           if (controller.showPlayPauseOverlay)
             Center(
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 300),
-                opacity: controller.showPlayPauseOverlay ? 1.0 : 0.0,
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey(controller.isOverlayPlayIcon),
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOutCubic,
+                tween: Tween(begin: 0.85, end: 1.0),
+                builder: (context, scale, child) => Transform.scale(
+                  scale: scale,
+                  child: child,
+                ),
                 child: GlassCard(
-                  padding: const EdgeInsets.all(22),
+                  padding: const EdgeInsets.all(20),
                   borderRadius: BorderRadius.circular(40),
-                  color: Colors.black.withOpacity(0.4),
-                  borderColor: AppTheme.neonCyan.withOpacity(0.4),
+                  color: const Color(0xCC0B1120),
+                  borderColor: AppTheme.neonCyan.withOpacity(0.45),
+                  enableBlur: false,
                   child: Icon(
                     controller.isOverlayPlayIcon
                         ? Icons.play_arrow_rounded
                         : Icons.pause_rounded,
                     color: Colors.white,
-                    size: 48,
+                    size: 46,
                   ),
                 ),
               ),
@@ -287,9 +330,10 @@ class _VideoViewportState extends State<VideoViewport> {
               child: GlassCard(
                 padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
                 borderRadius: BorderRadius.circular(20),
-                color: const Color(0xE60F172A),
+                color: const Color(0xEB0F172A),
                 borderColor: AppTheme.neonCyan.withOpacity(0.5),
                 shadows: AppTheme.cyanGlow,
+                enableBlur: false,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -311,14 +355,12 @@ class _VideoViewportState extends State<VideoViewport> {
             ),
 
           // 5. Left Vertical Screen Brightness Slider HUD
-          Positioned(
-            left: 20,
-            top: size.height * 0.28,
-            bottom: size.height * 0.28,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 250),
-                opacity: controller.showBrightnessHud ? 1.0 : 0.0,
+          if (controller.showBrightnessHud)
+            Positioned(
+              left: 20,
+              top: size.height * 0.28,
+              bottom: size.height * 0.28,
+              child: IgnorePointer(
                 child: _buildVerticalSliderHud(
                   icon: Icons.brightness_6_rounded,
                   value: controller.brightness,
@@ -326,17 +368,14 @@ class _VideoViewportState extends State<VideoViewport> {
                 ),
               ),
             ),
-          ),
 
           // 6. Right Vertical Audio Volume Slider HUD
-          Positioned(
-            right: 20,
-            top: size.height * 0.28,
-            bottom: size.height * 0.28,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 250),
-                opacity: controller.showVolumeHud ? 1.0 : 0.0,
+          if (controller.showVolumeHud)
+            Positioned(
+              right: 20,
+              top: size.height * 0.28,
+              bottom: size.height * 0.28,
+              child: IgnorePointer(
                 child: _buildVerticalSliderHud(
                   icon: controller.isMuted
                       ? Icons.volume_off_rounded
@@ -352,7 +391,6 @@ class _VideoViewportState extends State<VideoViewport> {
                 ),
               ),
             ),
-          ),
 
           // 7. Top-Center 2x Hold-Speed Boost Pill
           if (controller.isHoldSpeedBoost)
@@ -365,9 +403,10 @@ class _VideoViewportState extends State<VideoViewport> {
                   child: GlassCard(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     borderRadius: BorderRadius.circular(24),
-                    color: const Color(0xE60B1120),
+                    color: const Color(0xEB0B1120),
                     borderColor: AppTheme.neonCyan.withOpacity(0.65),
                     shadows: AppTheme.cyanGlow,
+                    enableBlur: false,
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -390,44 +429,40 @@ class _VideoViewportState extends State<VideoViewport> {
             ),
 
           // 8. Top-Center FE Player Glassmorphism OSD Pill (for video engine actions)
-          Positioned(
-            top: controller.isHoldSpeedBoost ? 118 : 72,
-            left: 0,
-            right: 0,
-            child: IgnorePointer(
-              child: Center(
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 200),
-                  opacity: controller.showOsdPill ? 1.0 : 0.0,
-                  child: controller.osdMessage.isEmpty
-                      ? const SizedBox.shrink()
-                      : GlassCard(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          borderRadius: BorderRadius.circular(24),
-                          color: const Color(0xD90F172A),
-                          borderColor: AppTheme.neonCyan.withOpacity(0.45),
-                          shadows: AppTheme.cyanGlow,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(controller.osdIcon, color: AppTheme.neonCyan, size: 18),
-                              const SizedBox(width: 8),
-                              Text(
-                                controller.osdMessage,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.2,
-                                ),
-                              ),
-                            ],
+          if (controller.showOsdPill && controller.osdMessage.isNotEmpty)
+            Positioned(
+              top: controller.isHoldSpeedBoost ? 118 : 72,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: GlassCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    borderRadius: BorderRadius.circular(24),
+                    color: const Color(0xEB0F172A),
+                    borderColor: AppTheme.neonCyan.withOpacity(0.45),
+                    shadows: AppTheme.cyanGlow,
+                    enableBlur: false,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(controller.osdIcon, color: AppTheme.neonCyan, size: 18),
+                        const SizedBox(width: 8),
+                        Text(
+                          controller.osdMessage,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.2,
                           ),
                         ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     ),
@@ -438,9 +473,10 @@ class _VideoViewportState extends State<VideoViewport> {
     return GlassCard(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       borderRadius: BorderRadius.circular(24),
-      color: Colors.black.withOpacity(0.55),
+      color: const Color(0xCC0B1120),
       borderColor: AppTheme.neonCyan.withOpacity(0.4),
       shadows: AppTheme.cyanGlow,
+      enableBlur: false,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -469,66 +505,81 @@ class _VideoViewportState extends State<VideoViewport> {
     required double value,
     required String label,
   }) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          width: 44,
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-          decoration: BoxDecoration(
-            color: const Color(0xD90F172A),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.0),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.35),
-                blurRadius: 20,
-              ),
-            ],
+    return Container(
+      width: 44,
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xEB0F172A),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withOpacity(0.25), width: 1.0),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.35),
+            blurRadius: 16,
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Icon(icon, color: AppTheme.neonCyan, size: 18),
-              const SizedBox(height: 10),
-              // Vertical Liquid Bar
-              Expanded(
-                child: Stack(
-                  alignment: Alignment.bottomCenter,
-                  children: [
-                    Container(
-                      width: 6,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.15),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                    FractionallySizedBox(
-                      heightFactor: value.clamp(0.0, 1.0),
-                      child: Container(
-                        width: 6,
-                        decoration: BoxDecoration(
-                          gradient: AppTheme.accentGradient,
-                          borderRadius: BorderRadius.circular(3),
-                          boxShadow: AppTheme.cyanGlow,
-                        ),
-                      ),
-                    ),
-                  ],
+        ],
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Icon(icon, color: AppTheme.neonCyan, size: 18),
+          const SizedBox(height: 10),
+          // Vertical Liquid Bar
+          Expanded(
+            child: Stack(
+              alignment: Alignment.bottomCenter,
+              children: [
+                Container(
+                  width: 6,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'monospace',
+                FractionallySizedBox(
+                  heightFactor: value.clamp(0.0, 1.0),
+                  child: Container(
+                    width: 6,
+                    decoration: BoxDecoration(
+                      gradient: AppTheme.accentGradient,
+                      borderRadius: BorderRadius.circular(3),
+                      boxShadow: AppTheme.cyanGlow,
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              fontFamily: 'monospace',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VideoSurface extends StatelessWidget {
+  const _VideoSurface();
+
+  @override
+  Widget build(BuildContext context) {
+    final videoController = context.read<FEPlayerController>().videoController;
+    return RepaintBoundary(
+      child: Container(
+        color: Colors.black,
+        child: Center(
+          child: Video(
+            controller: videoController,
+            controls: NoVideoControls,
+            fit: BoxFit.contain,
           ),
         ),
       ),

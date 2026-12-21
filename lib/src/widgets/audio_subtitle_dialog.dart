@@ -9,18 +9,38 @@ class AudioSubtitleDialog extends StatelessWidget {
   const AudioSubtitleDialog({super.key});
 
   static void show(BuildContext context) {
-    showDialog(
+    showGeneralDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.4),
-      builder: (_) => const AudioSubtitleDialog(),
+      barrierDismissible: true,
+      barrierLabel: 'Audio & Subtitle Settings',
+      barrierColor: Colors.black.withOpacity(0.45),
+      transitionDuration: const Duration(milliseconds: 140),
+      transitionBuilder: (ctx, anim, secondaryAnim, child) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+      pageBuilder: (_, __, ___) => const AudioSubtitleDialog(),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final controller = context.watch<FEPlayerController>();
-    final audioTracks = controller.tracks.audio;
-    final subtitleTracks = controller.tracks.subtitle;
+    final tracks = context.select<FEPlayerController, Tracks>((c) => c.tracks);
+    context.select<FEPlayerController, AudioTrack>((c) => c.selectedAudioTrack);
+    context.select<FEPlayerController, SubtitleTrack>((c) => c.selectedSubtitleTrack);
+    final controller = context.read<FEPlayerController>();
+    final audioTracks = tracks.audio;
+    final subtitleTracks = tracks.subtitle;
 
     return Center(
       child: Padding(
@@ -30,9 +50,10 @@ class AudioSubtitleDialog extends StatelessWidget {
           child: GlassContainer(
             padding: const EdgeInsets.all(20),
             borderRadius: BorderRadius.circular(20),
-            backgroundColor: AppTheme.glassWhite,
+            backgroundColor: const Color(0xF5F8FAFC),
             borderColor: AppTheme.glassBorder,
             borderWidth: 1.2,
+            enableBlur: false,
             child: Material(
               color: Colors.transparent,
               child: Column(

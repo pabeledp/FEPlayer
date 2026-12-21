@@ -10,14 +10,18 @@ class GlassSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = context.watch<FEPlayerController>();
+    final playlistLength = context.select<FEPlayerController, int>((c) => c.playlist.length);
+    final currentIdx = context.select<FEPlayerController, int>((c) => c.currentPlaylistIndex);
+    final isPlaying = context.select<FEPlayerController, bool>((c) => c.isPlaying);
+    final controller = context.read<FEPlayerController>();
     final sidebarWidth = math.min(280.0, MediaQuery.of(context).size.width * 0.82);
 
     return GlassContainer(
       width: sidebarWidth,
       borderRadius: const BorderRadius.horizontal(right: Radius.circular(20)),
-      backgroundColor: AppTheme.glassWhite,
+      backgroundColor: const Color(0xF5F8FAFC),
       borderColor: AppTheme.glassBorder,
+      enableBlur: false,
       padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -57,7 +61,7 @@ class GlassSidebar extends StatelessWidget {
           _SidebarTile(
             icon: Icons.queue_music_rounded,
             title: "Playlist",
-            badgeCount: controller.playlist.length,
+            badgeCount: playlistLength,
             isSelected: true,
             onTap: () {},
           ),
@@ -105,10 +109,10 @@ class GlassSidebar extends StatelessWidget {
 
           Expanded(
             child: ListView.builder(
-              itemCount: controller.playlist.length,
+              itemCount: playlistLength,
               itemBuilder: (context, index) {
                 final item = controller.playlist[index];
-                final isCurrent = controller.currentPlaylistIndex == index;
+                final isCurrent = currentIdx == index;
 
                 return Container(
                   margin: const EdgeInsets.only(bottom: 6),
@@ -127,7 +131,7 @@ class GlassSidebar extends StatelessWidget {
                     contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 0),
                     dense: true,
                     leading: Icon(
-                      isCurrent && controller.isPlaying
+                      isCurrent && isPlaying
                           ? Icons.play_arrow_rounded
                           : Icons.movie_creation_outlined,
                       color: isCurrent ? AppTheme.electricBlue : AppTheme.textSecondary,

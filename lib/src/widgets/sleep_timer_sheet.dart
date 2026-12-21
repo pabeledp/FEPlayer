@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_theme.dart';
@@ -6,114 +5,143 @@ import '../controllers/player_controller.dart';
 
 class SleepTimerSheet {
   static void show(BuildContext context) {
-    showModalBottomSheet(
+    showGeneralDialog(
       context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        final controller = ctx.watch<FEPlayerController>();
-        return ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: const Color(0xF20F172A),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-                border: Border.all(color: Colors.white.withOpacity(0.2)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.bedtime_rounded, color: AppTheme.neonCyan, size: 22),
-                          SizedBox(width: 10),
-                          Text(
-                            "Sleep Timer",
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
+      barrierDismissible: true,
+      barrierLabel: 'Sleep Timer',
+      barrierColor: Colors.black.withOpacity(0.45),
+      transitionDuration: const Duration(milliseconds: 150),
+      transitionBuilder: (ctx, anim, secondaryAnim, child) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.14),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+      pageBuilder: (ctx, _, __) {
+        final sleepOption = ctx.select<FEPlayerController, SleepTimerOption>(
+          (c) => c.sleepTimerOption,
+        );
+        final controller = ctx.read<FEPlayerController>();
+
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Material(
+              color: const Color(0xF50F172A),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              elevation: 20,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                  border: Border.all(color: Colors.white.withOpacity(0.18)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Row(
+                          children: [
+                            Icon(Icons.bedtime_rounded, color: AppTheme.neonCyan, size: 22),
+                            SizedBox(width: 10),
+                            Text(
+                              "Sleep Timer",
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (sleepOption != SleepTimerOption.off)
+                          GestureDetector(
+                            onTap: () {
+                              controller.setSleepTimer(SleepTimerOption.off);
+                              Navigator.pop(ctx);
+                            },
+                            child: const Text(
+                              "Turn Off",
+                              style: TextStyle(
+                                color: Colors.redAccent,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
-                        ],
-                      ),
-                      if (controller.sleepTimerOption != SleepTimerOption.off)
-                        GestureDetector(
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      "Automatically pause and shut down playback after:",
+                      style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 18),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        _TimerPill(
+                          label: "15 Minutes",
+                          isSelected: sleepOption == SleepTimerOption.min15,
                           onTap: () {
-                            controller.setSleepTimer(SleepTimerOption.off);
+                            controller.setSleepTimer(SleepTimerOption.min15);
                             Navigator.pop(ctx);
                           },
-                          child: const Text(
-                            "Turn Off",
-                            style: TextStyle(
-                              color: Colors.redAccent,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    "Automatically pause and shut down playback after:",
-                    style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 20),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      _TimerPill(
-                        label: "15 Minutes",
-                        isSelected: controller.sleepTimerOption == SleepTimerOption.min15,
-                        onTap: () {
-                          controller.setSleepTimer(SleepTimerOption.min15);
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                      _TimerPill(
-                        label: "30 Minutes",
-                        isSelected: controller.sleepTimerOption == SleepTimerOption.min30,
-                        onTap: () {
-                          controller.setSleepTimer(SleepTimerOption.min30);
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                      _TimerPill(
-                        label: "45 Minutes",
-                        isSelected: controller.sleepTimerOption == SleepTimerOption.min45,
-                        onTap: () {
-                          controller.setSleepTimer(SleepTimerOption.min45);
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                      _TimerPill(
-                        label: "60 Minutes",
-                        isSelected: controller.sleepTimerOption == SleepTimerOption.min60,
-                        onTap: () {
-                          controller.setSleepTimer(SleepTimerOption.min60);
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                      _TimerPill(
-                        label: "End of Track",
-                        isSelected: controller.sleepTimerOption == SleepTimerOption.endOfTrack,
-                        onTap: () {
-                          controller.setSleepTimer(SleepTimerOption.endOfTrack);
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                ],
+                        _TimerPill(
+                          label: "30 Minutes",
+                          isSelected: sleepOption == SleepTimerOption.min30,
+                          onTap: () {
+                            controller.setSleepTimer(SleepTimerOption.min30);
+                            Navigator.pop(ctx);
+                          },
+                        ),
+                        _TimerPill(
+                          label: "45 Minutes",
+                          isSelected: sleepOption == SleepTimerOption.min45,
+                          onTap: () {
+                            controller.setSleepTimer(SleepTimerOption.min45);
+                            Navigator.pop(ctx);
+                          },
+                        ),
+                        _TimerPill(
+                          label: "60 Minutes",
+                          isSelected: sleepOption == SleepTimerOption.min60,
+                          onTap: () {
+                            controller.setSleepTimer(SleepTimerOption.min60);
+                            Navigator.pop(ctx);
+                          },
+                        ),
+                        _TimerPill(
+                          label: "End of Track",
+                          isSelected: sleepOption == SleepTimerOption.endOfTrack,
+                          onTap: () {
+                            controller.setSleepTimer(SleepTimerOption.endOfTrack);
+                            Navigator.pop(ctx);
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
               ),
             ),
           ),

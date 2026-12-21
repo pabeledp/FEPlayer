@@ -18,12 +18,14 @@ class CustomTitleBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = context.watch<FEPlayerController>();
+    final fileName = context.select<FEPlayerController, String>((c) => c.fileName);
+    final isPlaying = context.select<FEPlayerController, bool>((c) => c.isPlaying);
+    final controller = context.read<FEPlayerController>();
 
     // Determine resolution / format badge
     String formatBadge = "HD";
-    final ext = controller.fileName.split('.').last.toUpperCase();
-    if (ext.isNotEmpty && ext.length <= 4 && ext != controller.fileName.toUpperCase()) {
+    final ext = fileName.split('.').last.toUpperCase();
+    if (ext.isNotEmpty && ext.length <= 4 && ext != fileName.toUpperCase()) {
       formatBadge = ext;
     }
 
@@ -38,8 +40,9 @@ class CustomTitleBar extends StatelessWidget {
           height: isUltraCompact ? 44 : (isCompact ? 48 : 52),
           borderRadius: BorderRadius.circular(isUltraCompact ? 14 : 18),
           borderWidth: 1.0,
+          enableBlur: false,
           borderColor: Colors.white.withOpacity(0.18),
-          color: const Color(0xD90B1120),
+          color: const Color(0xEB0B1120),
           padding: EdgeInsets.symmetric(
             horizontal: isUltraCompact ? 8 : (isCompact ? 10 : 14),
           ),
@@ -108,7 +111,7 @@ class CustomTitleBar extends StatelessWidget {
                           children: [
                             Flexible(
                               child: Text(
-                                controller.fileName,
+                                fileName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -145,7 +148,7 @@ class CustomTitleBar extends StatelessWidget {
                       // 3. Dynamic Ambient Audio Waveform Visualizer (wide layout only)
                       if (w >= 600) ...[
                         const SizedBox(width: 10),
-                        _AudioVisualizerBar(isPlaying: controller.isPlaying),
+                        _AudioVisualizerBar(isPlaying: isPlaying),
                       ],
                     ],
                   ),

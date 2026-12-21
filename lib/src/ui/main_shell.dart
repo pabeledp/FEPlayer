@@ -29,13 +29,14 @@ class _MainShellState extends State<MainShell> {
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<FEPlayerController>();
+    final isPlayerActive = context.select<FEPlayerController, bool>((p) => p.isPlayerActive);
     final downloader = context.watch<DownloaderController>();
 
     return PopScope(
-      canPop: !player.isPlayerActive,
+      canPop: !isPlayerActive,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
+        final player = context.read<FEPlayerController>();
         if (player.isPlayerActive) {
           player.closePlayer();
         }
@@ -118,7 +119,7 @@ class _MainShellState extends State<MainShell> {
             ),
 
             // Floating Apple Bottom Frosted Navigation Bar (Clean 3 Tabs)
-            if (!player.isPlayerActive)
+            if (!isPlayerActive)
               Positioned(
                 left: 0,
                 right: 0,
@@ -132,13 +133,9 @@ class _MainShellState extends State<MainShell> {
               ),
 
             // Active Hardware Video Player Cinema Surface
-            if (player.isPlayerActive)
-              Positioned.fill(
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 250),
-                  opacity: player.isPlayerActive ? 1.0 : 0.0,
-                  child: const PlayerScreen(),
-                ),
+            if (isPlayerActive)
+              const Positioned.fill(
+                child: PlayerScreen(),
               ),
 
             // Top Dynamic Island Capsule Notification

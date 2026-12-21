@@ -12,6 +12,7 @@ class GlassCard extends StatelessWidget {
   final Color? borderColor;
   final double borderWidth;
   final double blurSigma;
+  final bool enableBlur;
   final List<BoxShadow>? shadows;
   final VoidCallback? onTap;
 
@@ -27,6 +28,7 @@ class GlassCard extends StatelessWidget {
     this.borderColor,
     this.borderWidth = 1.0,
     this.blurSigma = 18.0,
+    this.enableBlur = true,
     this.shadows,
     this.onTap,
   });
@@ -60,10 +62,12 @@ class GlassCard extends StatelessWidget {
 
     Widget blurred = ClipRRect(
       borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-        child: content,
-      ),
+      child: enableBlur
+          ? BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+              child: content,
+            )
+          : content,
     );
 
     if (margin != null) {

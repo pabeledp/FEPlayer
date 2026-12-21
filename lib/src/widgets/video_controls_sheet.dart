@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_theme.dart';
@@ -8,36 +7,58 @@ class VideoControlsSheet extends StatelessWidget {
   const VideoControlsSheet({super.key});
 
   static void show(BuildContext context) {
-    showDialog(
+    showGeneralDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.35),
-      builder: (_) => const VideoControlsSheet(),
+      barrierDismissible: true,
+      barrierLabel: 'Video Engine Controls',
+      barrierColor: Colors.black.withOpacity(0.45),
+      transitionDuration: const Duration(milliseconds: 140),
+      transitionBuilder: (ctx, anim, secondaryAnim, child) {
+        final curved = CurvedAnimation(
+          parent: anim,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+      pageBuilder: (_, __, ___) => const VideoControlsSheet(),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = context.watch<FEPlayerController>();
+    // Select only engine/equalizer properties so playback position ticks never rebuild this dialog
+    context.select<FEPlayerController, String>((c) =>
+        '${c.videoBrightness}|${c.contrast}|${c.gamma}|${c.saturation}|'
+        '${c.videoZoom}|${c.aspectRatioLabel}|${c.videoRotate}|'
+        '${c.subDelay}|${c.audioDelay}|${c.abLoopA}|${c.abLoopB}|'
+        '${c.loopFile}|${c.hwdecEnabled}|${c.deinterlaceEnabled}|'
+        '${c.debandEnabled}|${c.alwaysOnTop}');
+    final c = context.read<FEPlayerController>();
 
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(22),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-            child: Material(
-              color: const Color(0xE60B1120),
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(
-                    color: Colors.white.withOpacity(0.16),
-                    width: 1.2,
-                  ),
+          child: Material(
+            color: const Color(0xF50B1120),
+            borderRadius: BorderRadius.circular(22),
+            elevation: 20,
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: Colors.white.withOpacity(0.16),
+                  width: 1.2,
                 ),
+              ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -310,8 +331,6 @@ class VideoControlsSheet extends StatelessWidget {
             ),
           ),
         ),
-      ),
-      ),
     );
   }
 }

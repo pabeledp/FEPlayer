@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -19,11 +18,15 @@ class GlassControlsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = context.watch<FEPlayerController>();
-    final remaining = controller.duration - controller.position;
-    final rightTime = controller.showRemainingTime
-        ? "-${controller.formatDuration(remaining.isNegative ? Duration.zero : remaining)}"
-        : controller.formatDuration(controller.duration);
+    // Select only non-ticking toolbar state so video position updates never rebuild buttons/menus
+    context.select<FEPlayerController, String>((c) =>
+        '${c.isPlaying}|${c.isMuted}|${c.volume}|${c.playlist.length}|'
+        '${c.abLoopA}|${c.abLoopB}|${c.alwaysOnTop}|${c.isFullscreen}|'
+        '${c.sidebarVisible}|${c.loopMode}|${c.sleepTimerOption}|'
+        '${c.sleepTimerRemaining?.inMinutes}|${c.playbackSpeed}|'
+        '${c.videoBrightness}|${c.contrast}|${c.videoZoom}|'
+        '${c.videoRotate}|${c.loopFile}');
+    final controller = context.read<FEPlayerController>();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -31,49 +34,43 @@ class GlassControlsBar extends StatelessWidget {
         final isPortraitNarrow = w < 440;
         final isMedium = w >= 440 && w < 680;
 
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(isPortraitNarrow ? 15 : 18),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-            child: Container(
-              padding: EdgeInsets.fromLTRB(
-                isPortraitNarrow ? 10 : (isMedium ? 12 : 16),
-                isPortraitNarrow ? 10 : 12,
-                isPortraitNarrow ? 10 : (isMedium ? 12 : 16),
-                isPortraitNarrow ? 8 : 10,
-              ),
-              decoration: BoxDecoration(
-                color: const Color(0xCC0B1120),
-                borderRadius: BorderRadius.circular(isPortraitNarrow ? 15 : 18),
-                border: Border.all(
-                  color: Colors.white.withOpacity(0.14),
-                  width: 1.0,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.45),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 2),
-                    child: TimelineScrubber(),
-                  ),
-                  SizedBox(height: isPortraitNarrow ? 7 : 10),
-                  if (isPortraitNarrow)
-                    _buildPortraitToolbar(context, controller, rightTime, w)
-                  else if (isMedium)
-                    _buildMediumToolbar(context, controller, rightTime, w)
-                  else
-                    _buildExpandedToolbar(context, controller, rightTime),
-                ],
-              ),
+        return Container(
+          padding: EdgeInsets.fromLTRB(
+            isPortraitNarrow ? 10 : (isMedium ? 12 : 16),
+            isPortraitNarrow ? 10 : 12,
+            isPortraitNarrow ? 10 : (isMedium ? 12 : 16),
+            isPortraitNarrow ? 8 : 10,
+          ),
+          decoration: BoxDecoration(
+            color: const Color(0xEB0B1120),
+            borderRadius: BorderRadius.circular(isPortraitNarrow ? 15 : 18),
+            border: Border.all(
+              color: Colors.white.withOpacity(0.14),
+              width: 1.0,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.45),
+                blurRadius: 20,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 2),
+                child: TimelineScrubber(),
+              ),
+              SizedBox(height: isPortraitNarrow ? 7 : 10),
+              if (isPortraitNarrow)
+                _buildPortraitToolbar(context, controller, w)
+              else if (isMedium)
+                _buildMediumToolbar(context, controller, w)
+              else
+                _buildExpandedToolbar(context, controller),
+            ],
           ),
         );
       },
@@ -116,7 +113,6 @@ class GlassControlsBar extends StatelessWidget {
   Widget _buildExpandedToolbar(
     BuildContext context,
     FEPlayerController controller,
-    String rightTime,
   ) {
     return Row(
       children: [
@@ -154,26 +150,7 @@ class GlassControlsBar extends StatelessWidget {
         const SizedBox(width: 6),
         const VolumeControl(),
         const SizedBox(width: 10),
-        Tooltip(
-          message: "Click to toggle remaining time",
-          child: InkWell(
-            onTap: () => controller.toggleRemainingTime(),
-            borderRadius: BorderRadius.circular(6),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Text(
-                "${controller.formatDuration(controller.position)} / $rightTime",
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  fontFamily: 'monospace',
-                  letterSpacing: 0.2,
-                ),
-              ),
-            ),
-          ),
-        ),
+        const _CombinedTimeDisplay(fontSize: 12),
         const Spacer(),
         if (controller.abLoopA != null) ...[
           Tooltip(
@@ -249,7 +226,6 @@ class GlassControlsBar extends StatelessWidget {
   Widget _buildMediumToolbar(
     BuildContext context,
     FEPlayerController controller,
-    String rightTime,
     double width,
   ) {
     final showPrevNext = controller.playlist.length > 1 && width >= 520;
@@ -302,27 +278,8 @@ class GlassControlsBar extends StatelessWidget {
           onTap: () => controller.toggleMute(),
         ),
         const SizedBox(width: 4),
-        Expanded(
-          child: Tooltip(
-            message: "Click to toggle remaining time",
-            child: InkWell(
-              onTap: () => controller.toggleRemainingTime(),
-              borderRadius: BorderRadius.circular(6),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                child: Text(
-                  "${controller.formatDuration(controller.position)} / $rightTime",
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    fontFamily: 'monospace',
-                  ),
-                ),
-              ),
-            ),
-          ),
+        const Expanded(
+          child: _CombinedTimeDisplay(fontSize: 11.5, compact: true),
         ),
         if (controller.abLoopA != null) ...[
           _buildAbLoopBadge(controller),
@@ -360,7 +317,6 @@ class GlassControlsBar extends StatelessWidget {
   Widget _buildPortraitToolbar(
     BuildContext context,
     FEPlayerController controller,
-    String rightTime,
     double width,
   ) {
     final isUltraNarrow = width < 300;
@@ -374,32 +330,9 @@ class GlassControlsBar extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                controller.formatDuration(controller.position),
-                style: const TextStyle(
-                  color: Colors.white70,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'monospace',
-                ),
-              ),
+              const _PositionTimeText(),
               if (controller.abLoopA != null) _buildAbLoopBadge(controller),
-              InkWell(
-                onTap: () => controller.toggleRemainingTime(),
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  child: Text(
-                    rightTime,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                ),
-              ),
+              const _RightTimeText(),
             ],
           ),
         ),
@@ -499,7 +432,13 @@ class _MoreActionsButton extends StatelessWidget {
       tooltip: "Menu & Controls",
       offset: const Offset(0, -12),
       constraints: const BoxConstraints(minWidth: 215, maxWidth: 245),
-      color: const Color(0xF20B1120),
+      popUpAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 120),
+        reverseDuration: Duration(milliseconds: 90),
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      ),
+      color: const Color(0xF50B1120),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: Colors.white.withOpacity(0.16)),
@@ -649,6 +588,99 @@ class _MoreActionsButton extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CombinedTimeDisplay extends StatelessWidget {
+  final double fontSize;
+  final bool compact;
+
+  const _CombinedTimeDisplay({required this.fontSize, this.compact = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final pos = context.select<FEPlayerController, Duration>((c) => c.position);
+    final dur = context.select<FEPlayerController, Duration>((c) => c.duration);
+    final showRem = context.select<FEPlayerController, bool>((c) => c.showRemainingTime);
+    final controller = context.read<FEPlayerController>();
+    final remaining = dur - pos;
+    final rightTime = showRem
+        ? "-${controller.formatDuration(remaining.isNegative ? Duration.zero : remaining)}"
+        : controller.formatDuration(dur);
+
+    return Tooltip(
+      message: "Click to toggle remaining time",
+      child: InkWell(
+        onTap: () => controller.toggleRemainingTime(),
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 6, vertical: 4),
+          child: Text(
+            "${controller.formatDuration(pos)} / $rightTime",
+            overflow: compact ? TextOverflow.ellipsis : null,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: fontSize,
+              fontWeight: FontWeight.w600,
+              fontFamily: 'monospace',
+              letterSpacing: compact ? 0.0 : 0.2,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PositionTimeText extends StatelessWidget {
+  const _PositionTimeText();
+
+  @override
+  Widget build(BuildContext context) {
+    final pos = context.select<FEPlayerController, Duration>((c) => c.position);
+    final controller = context.read<FEPlayerController>();
+    return Text(
+      controller.formatDuration(pos),
+      style: const TextStyle(
+        color: Colors.white70,
+        fontSize: 10.5,
+        fontWeight: FontWeight.w700,
+        fontFamily: 'monospace',
+      ),
+    );
+  }
+}
+
+class _RightTimeText extends StatelessWidget {
+  const _RightTimeText();
+
+  @override
+  Widget build(BuildContext context) {
+    final pos = context.select<FEPlayerController, Duration>((c) => c.position);
+    final dur = context.select<FEPlayerController, Duration>((c) => c.duration);
+    final showRem = context.select<FEPlayerController, bool>((c) => c.showRemainingTime);
+    final controller = context.read<FEPlayerController>();
+    final remaining = dur - pos;
+    final rightTime = showRem
+        ? "-${controller.formatDuration(remaining.isNegative ? Duration.zero : remaining)}"
+        : controller.formatDuration(dur);
+
+    return InkWell(
+      onTap: () => controller.toggleRemainingTime(),
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+        child: Text(
+          rightTime,
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+            fontFamily: 'monospace',
+          ),
+        ),
       ),
     );
   }

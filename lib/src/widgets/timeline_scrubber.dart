@@ -167,8 +167,9 @@ class _TimelineScrubberState extends State<TimelineScrubber> {
                       height: 26,
                       width: 72,
                       borderRadius: BorderRadius.circular(8),
-                      backgroundColor: const Color(0xE60B1120),
+                      backgroundColor: const Color(0xF00B1120),
                       borderWidth: 1,
+                      enableBlur: false,
                       borderColor: AppTheme.neonCyan.withOpacity(0.5),
                       child: Center(
                         child: Text(
