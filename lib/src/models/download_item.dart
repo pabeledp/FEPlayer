@@ -85,6 +85,7 @@ class ActiveDownload {
   });
 
   String get formattedSpeed {
+    if (speedBytesPerSec <= 0) return "--";
     final mbps = speedBytesPerSec / (1024 * 1024);
     if (mbps >= 1.0) {
       return "${mbps.toStringAsFixed(1)} MB/s";
@@ -94,11 +95,21 @@ class ActiveDownload {
   }
 
   String get formattedProgress {
+    if (totalBytes <= 0) {
+      return downloadedBytes > 0 ? "Downloading" : "0%";
+    }
     return "${(progress * 100).toStringAsFixed(0)}%";
   }
 
   String get formattedDownloaded {
     final curMb = downloadedBytes / (1024 * 1024);
+    if (totalBytes <= 0) {
+      if (downloadedBytes <= 0) return "Preparing stream...";
+      if (curMb >= 1000) {
+        return "${(curMb / 1024).toStringAsFixed(2)} GB";
+      }
+      return "${curMb.toStringAsFixed(1)} MB";
+    }
     final totMb = totalBytes / (1024 * 1024);
     if (totMb >= 1000) {
       return "${(curMb / 1024).toStringAsFixed(2)} / ${(totMb / 1024).toStringAsFixed(2)} GB";
@@ -107,7 +118,7 @@ class ActiveDownload {
   }
 
   String get eta {
-    if (speedBytesPerSec <= 0 || progress <= 0) return "--:--";
+    if (speedBytesPerSec <= 0 || totalBytes <= 0 || downloadedBytes <= 0) return "--:--";
     final remainingBytes = totalBytes - downloadedBytes;
     if (remainingBytes <= 0) return "00:00";
     final remainingSecs = (remainingBytes / speedBytesPerSec).round();

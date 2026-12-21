@@ -70,6 +70,7 @@ class DownloaderController extends ChangeNotifier {
   Map<String, String> get _engineEnvironment => const {
         'PYTHONUTF8': '1',
         'PYTHONIOENCODING': 'utf-8',
+        'PYTHONUNBUFFERED': '1',
       };
 
   // Detected link platform
@@ -150,16 +151,34 @@ class DownloaderController extends ChangeNotifier {
 
   String _sanitizeErrorMessage(String raw) {
     final lower = raw.toLowerCase();
-    if (lower.contains('private') || lower.contains('sign in') || lower.contains('login')) {
-      return "This media is private or requires sign-in access.";
+    if (lower.contains('private') ||
+        lower.contains('sign in') ||
+        lower.contains('login') ||
+        lower.contains('age-restricted')) {
+      return "This media is private, age-restricted, or requires sign-in.";
     }
-    if (lower.contains('unavailable') || lower.contains('not available') || lower.contains('404')) {
+    if (lower.contains('unavailable') ||
+        lower.contains('not available') ||
+        lower.contains('404')) {
       return "Media stream is unavailable or removed.";
+    }
+    if (lower.contains('403') || lower.contains('forbidden')) {
+      return "Server blocked or expired stream access (403). Please retry.";
+    }
+    if (lower.contains('timed out') ||
+        lower.contains('timeout') ||
+        lower.contains('connection') ||
+        lower.contains('network') ||
+        lower.contains('getaddrinfo')) {
+      return "Network timeout while downloading. Please check connection and retry.";
+    }
+    if (lower.contains('no space') || lower.contains('permission denied')) {
+      return "Insufficient disk space or folder permission denied.";
     }
     if (lower.contains('unsupported url') || lower.contains('unable to extract')) {
       return "Unsupported or invalid media link. Please check the URL.";
     }
-    return "Unable to fetch media stream. Please check the link and try again.";
+    return "Download could not complete. Please retry or try another quality.";
   }
 
   Future<DownloadMetadata> _fetchMetadataWithEngine(String engineExe, String url) async {
@@ -302,9 +321,12 @@ class DownloaderController extends ChangeNotifier {
 
     if (resolutions.isEmpty) {
       resolutions.addAll([
-        DownloadResolution(label: "1080p Full HD", height: 1080, qualityLabel: "1080p Full HD", approxSizeBytes: 0),
-        DownloadResolution(label: "720p HD", height: 720, qualityLabel: "720p HD", approxSizeBytes: 0),
-        DownloadResolution(label: "480p", height: 480, qualityLabel: "480p SD", approxSizeBytes: 0),
+        DownloadResolution(
+          label: "Best Available",
+          height: 0,
+          qualityLabel: "Best Source Quality",
+          approxSizeBytes: 0,
+        ),
       ]);
     }
 
@@ -458,7 +480,7 @@ class DownloaderController extends ChangeNotifier {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     if (cleaned.isEmpty) return 'FE_Media_${DateTime.now().millisecondsSinceEpoch}';
-    return cleaned.length > 100 ? cleaned.substring(0, 100).trim() : cleaned;
+    return cleaned.length > 75 ? cleaned.substring(0, 75).trim() : cleaned;
   }
 
   Future<void> _runDownloadWorker(ActiveDownload item) async {
@@ -470,6 +492,225 @@ class DownloaderController extends ChangeNotifier {
     }
   }
 
+  Future<({int exitCode, String stderrText, String? resolvedPath})> _invokeEngineDownload({
+    required String engineExe,
+    required ActiveDownload item,
+    required Directory targetDir,
+    required String baseName,
+    required String? jsRuntime,
+    required bool fallbackMode,
+  }) async {
+    final engineDir = File(engineExe).parent.path;
+    final args = <String>[
+      '--no-playlist',
+      '--no-warnings',
+      '--no-check-certificates',
+      '--continue',
+      '--windows-filenames',
+      '--retries',
+      '10',
+      '--fragment-retries',
+      '10',
+      '--extractor-retries',
+      '5',
+      '--retry-sleep',
+      '2',
+      '-N',
+      '4',
+      '--encoding',
+      'utf-8',
+      '--newline',
+      '--progress',
+      '--progress-delta',
+      '0.25',
+      '--ffmpeg-location',
+      engineDir,
+      if (jsRuntime != null) ...['--js-runtimes', 'quickjs:$jsRuntime'],
+      if (fallbackMode) '--force-ipv4',
+      '--progress-template',
+      'download:FEPROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s',
+      '--progress-template',
+      'postprocess:FEMERGE|%(progress.status)s',
+      '-o',
+      '${targetDir.path}${Platform.pathSeparator}$baseName.%(ext)s',
+    ];
+
+    if (item.format == DownloadFormat.audioMp3) {
+      args.addAll([
+        '-f',
+        'bestaudio/best',
+        '-x',
+        '--audio-format',
+        'mp3',
+        '--audio-quality',
+        '0',
+      ]);
+    } else {
+      final h = item.resolution.height;
+      final formatSelector = fallbackMode
+          ? (h > 0 ? 'b[height<=$h]/bv*[height<=$h]+ba/b' : 'b/bv*+ba')
+          : (h > 0
+              ? 'bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b/best'
+              : 'bv*+ba/b/best');
+      args.addAll([
+        '-f',
+        formatSelector,
+        '--merge-output-format',
+        'mp4/mkv',
+      ]);
+    }
+
+    args.add(item.metadata.sourceUrl);
+
+    final process = await Process.start(
+      engineExe,
+      args,
+      runInShell: false,
+      environment: _engineEnvironment,
+    );
+    _activeProcesses[item.id] = process;
+
+    var lastUiUpdate = DateTime.now().subtract(const Duration(milliseconds: 500));
+    var streamOffsetBytes = 0;
+    var lastStreamDlBytes = 0;
+    var lastStreamTotalBytes = 0;
+    String? resolvedFinalPath;
+
+    void handleEngineLine(String line) {
+      final trimmed = line.trim();
+      if (trimmed.startsWith('FEPROG|')) {
+        final parts = trimmed.split('|');
+        if (parts.length >= 5) {
+          final dlBytes = double.tryParse(parts[1])?.round() ?? 0;
+          final parsedTotal =
+              double.tryParse(parts[2])?.round() ?? double.tryParse(parts[3])?.round() ?? 0;
+          final speed = double.tryParse(parts[4]) ?? 0.0;
+
+          // Detect transition from video stream to audio stream so progress stays monotonic
+          if (lastStreamDlBytes > 4096 && dlBytes < (lastStreamDlBytes ~/ 2)) {
+            streamOffsetBytes +=
+                lastStreamTotalBytes > lastStreamDlBytes ? lastStreamTotalBytes : lastStreamDlBytes;
+            lastStreamTotalBytes = 0;
+          }
+          lastStreamDlBytes = dlBytes;
+          if (parsedTotal > 0) {
+            lastStreamTotalBytes = parsedTotal;
+          }
+
+          final combinedDl = streamOffsetBytes + dlBytes;
+          item.downloadedBytes = combinedDl;
+
+          final estimatedCombinedTotal = streamOffsetBytes + lastStreamTotalBytes;
+          if (estimatedCombinedTotal > item.totalBytes) {
+            item.totalBytes = estimatedCombinedTotal;
+          } else if (streamOffsetBytes == 0 &&
+              parsedTotal > 0 &&
+              item.totalBytes <= 0) {
+            item.totalBytes = parsedTotal;
+          }
+
+          item.speedBytesPerSec = speed;
+          if (item.totalBytes > 0) {
+            item.progress = (item.downloadedBytes / item.totalBytes).clamp(0.0, 0.99);
+          } else if (combinedDl > 0) {
+            // Smooth indeterminate-like progress when total size isn't exposed by host
+            item.progress = (0.1 + 0.8 * (1 - 1 / (1 + combinedDl / (10 * 1024 * 1024))))
+                .clamp(0.05, 0.9);
+          }
+
+          final now = DateTime.now();
+          if (now.difference(lastUiUpdate).inMilliseconds >= 180) {
+            lastUiUpdate = now;
+            notifyListeners();
+          }
+        }
+      } else if (trimmed.startsWith('FEMERGE|')) {
+        if (item.status != DownloadStatus.merging) {
+          item.status = DownloadStatus.merging;
+          item.speedBytesPerSec = 0;
+          notifyListeners();
+        }
+      } else if (trimmed.startsWith('[Merger] Merging formats into "') ||
+          trimmed.startsWith('[ExtractAudio] Destination:')) {
+        final firstQuote = trimmed.indexOf('"');
+        final lastQuote = trimmed.lastIndexOf('"');
+        if (firstQuote != -1 && lastQuote > firstQuote) {
+          resolvedFinalPath = trimmed.substring(firstQuote + 1, lastQuote);
+        } else if (trimmed.startsWith('[ExtractAudio] Destination:')) {
+          resolvedFinalPath =
+              trimmed.substring('[ExtractAudio] Destination:'.length).trim();
+        }
+        if (item.status != DownloadStatus.merging) {
+          item.status = DownloadStatus.merging;
+          item.speedBytesPerSec = 0;
+          notifyListeners();
+        }
+      } else if (trimmed.startsWith('[download] Destination:')) {
+        final dest = trimmed.substring('[download] Destination:'.length).trim();
+        if (dest.isNotEmpty) {
+          resolvedFinalPath ??= dest;
+        }
+      }
+    }
+
+    const utf8Safe = Utf8Decoder(allowMalformed: true);
+    final stdoutDone = process.stdout
+        .transform(utf8Safe)
+        .transform(const LineSplitter())
+        .listen(handleEngineLine)
+        .asFuture<void>();
+
+    final stderrBuf = StringBuffer();
+    final stderrDone = process.stderr
+        .transform(utf8Safe)
+        .transform(const LineSplitter())
+        .listen((line) {
+      final trimmed = line.trim();
+      if (trimmed.startsWith('FEMERGE|') ||
+          trimmed.startsWith('FEPROG|')) {
+        handleEngineLine(trimmed);
+      } else {
+        stderrBuf.writeln(line);
+      }
+    }).asFuture<void>();
+
+    final exitCode = await process.exitCode;
+    await Future.wait([stdoutDone, stderrDone]);
+    _activeProcesses.remove(item.id);
+    return (
+      exitCode: exitCode,
+      stderrText: stderrBuf.toString(),
+      resolvedPath: resolvedFinalPath,
+    );
+  }
+
+  Future<String?> _locateFinalOutputFile(
+      Directory targetDir, String baseName, String ext, String? resolvedPath) async {
+    if (resolvedPath != null && await File(resolvedPath).exists()) {
+      return resolvedPath;
+    }
+    for (final candidateExt in [ext, 'mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a']) {
+      final p = "${targetDir.path}${Platform.pathSeparator}$baseName.$candidateExt";
+      if (await File(p).exists()) {
+        return p;
+      }
+    }
+    try {
+      await for (final entity in targetDir.list(followLinks: false)) {
+        if (entity is File) {
+          final name = entity.path.split(Platform.pathSeparator).last;
+          if (name.startsWith('$baseName.') &&
+              !name.endsWith('.part') &&
+              !name.endsWith('.ytdl') &&
+              !name.endsWith('.temp')) {
+            return entity.path;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _runEngineDownload(String engineExe, ActiveDownload item) async {
     try {
       final targetDir = await _getDestinationDirectory(item.format);
@@ -477,145 +718,54 @@ class DownloaderController extends ChangeNotifier {
       final qualityTag = _sanitizeFilename(item.resolution.label);
       final baseName = "${sanitizedTitle}_$qualityTag";
       final ext = item.format == DownloadFormat.audioMp3 ? 'mp3' : 'mp4';
-      final expectedPath = "${targetDir.path}${Platform.pathSeparator}$baseName.$ext";
-      item.savePath = expectedPath;
+      item.savePath = "${targetDir.path}${Platform.pathSeparator}$baseName.$ext";
 
-      final engineDir = File(engineExe).parent.path;
       final jsRuntime = _resolveJsRuntimePath(engineExe);
-      final args = <String>[
-        '--no-playlist',
-        '--no-warnings',
-        '--no-check-certificates',
-        '--continue',
-        '--retries',
-        '5',
-        '--fragment-retries',
-        '5',
-        '--encoding',
-        'utf-8',
-        '--newline',
-        '--progress',
-        '--ffmpeg-location',
-        engineDir,
-        if (jsRuntime != null) ...['--js-runtimes', 'quickjs:$jsRuntime'],
-        '--progress-template',
-        'download:FEPROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s',
-        '--progress-template',
-        'postprocess:FEMERGE|%(progress.status)s',
-        '-O',
-        'after_move:FEFILE|%(filepath)s',
-        '-o',
-        '${targetDir.path}${Platform.pathSeparator}$baseName.%(ext)s',
-      ];
 
-      if (item.format == DownloadFormat.audioMp3) {
-        args.addAll([
-          '-f',
-          'bestaudio/best',
-          '-x',
-          '--audio-format',
-          'mp3',
-          '--audio-quality',
-          '0',
-        ]);
-      } else {
-        final h = item.resolution.height;
-        final formatSelector = h > 0
-            ? 'bv*[height<=$h][ext=mp4]+ba[ext=m4a]/bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b'
-            : 'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b';
-        args.addAll([
-          '-f',
-          formatSelector,
-          '--merge-output-format',
-          'mp4',
-        ]);
-      }
-
-      args.add(item.metadata.sourceUrl);
-
-      final process = await Process.start(
-        engineExe,
-        args,
-        runInShell: false,
-        environment: _engineEnvironment,
+      var run = await _invokeEngineDownload(
+        engineExe: engineExe,
+        item: item,
+        targetDir: targetDir,
+        baseName: baseName,
+        jsRuntime: jsRuntime,
+        fallbackMode: false,
       );
-      _activeProcesses[item.id] = process;
-
-      var lastUiUpdate = DateTime.now();
-      String? resolvedFinalPath;
-
-      void handleEngineLine(String line) {
-        if (line.startsWith('FEPROG|')) {
-          final parts = line.split('|');
-          if (parts.length >= 5) {
-            final dlBytes = double.tryParse(parts[1])?.round() ?? item.downloadedBytes;
-            final totBytes = double.tryParse(parts[2])?.round() ??
-                double.tryParse(parts[3])?.round() ??
-                item.totalBytes;
-            final speed = double.tryParse(parts[4]) ?? 0.0;
-
-            item.downloadedBytes = dlBytes;
-            if (totBytes > 0) {
-              item.totalBytes = totBytes;
-            }
-            item.speedBytesPerSec = speed;
-            if (item.totalBytes > 0) {
-              item.progress = (item.downloadedBytes / item.totalBytes).clamp(0.0, 0.99);
-            }
-
-            final now = DateTime.now();
-            if (now.difference(lastUiUpdate).inMilliseconds >= 220) {
-              lastUiUpdate = now;
-              notifyListeners();
-            }
-          }
-        } else if (line.startsWith('FEMERGE|')) {
-          item.status = DownloadStatus.merging;
-          item.speedBytesPerSec = 0;
-          notifyListeners();
-        } else if (line.startsWith('FEFILE|')) {
-          final p = line.substring('FEFILE|'.length).trim();
-          if (p.isNotEmpty) {
-            resolvedFinalPath = p;
-          }
-        }
-      }
-
-      const utf8Safe = Utf8Decoder(allowMalformed: true);
-      final stdoutDone = process.stdout
-          .transform(utf8Safe)
-          .transform(const LineSplitter())
-          .listen(handleEngineLine)
-          .asFuture<void>();
-
-      final stderrBuf = StringBuffer();
-      final stderrDone = process.stderr
-          .transform(utf8Safe)
-          .transform(const LineSplitter())
-          .listen((line) {
-        if (line.startsWith('FEMERGE|') ||
-            line.startsWith('FEPROG|') ||
-            line.startsWith('FEFILE|')) {
-          handleEngineLine(line);
-        } else {
-          stderrBuf.writeln(line);
-        }
-      }).asFuture<void>();
-
-      final exitCode = await process.exitCode;
-      await Future.wait([stdoutDone, stderrDone]);
-      _activeProcesses.remove(item.id);
 
       if (item.status == DownloadStatus.paused || item.status == DownloadStatus.failed) {
         return;
       }
 
-      if (exitCode != 0) {
-        throw Exception(stderrBuf.toString());
+      if (run.exitCode != 0) {
+        debugPrint("Primary stream attempt failed (${run.exitCode}), retrying resilient fallback...");
+        item.status = DownloadStatus.downloading;
+        item.speedBytesPerSec = 0;
+        notifyListeners();
+
+        run = await _invokeEngineDownload(
+          engineExe: engineExe,
+          item: item,
+          targetDir: targetDir,
+          baseName: baseName,
+          jsRuntime: jsRuntime,
+          fallbackMode: true,
+        );
+
+        if (item.status == DownloadStatus.paused || item.status == DownloadStatus.failed) {
+          return;
+        }
       }
 
-      final finalPath = resolvedFinalPath ?? expectedPath;
-      if (!await File(finalPath).exists()) {
+      if (run.exitCode != 0) {
+        throw Exception(run.stderrText);
+      }
+
+      final finalPath = await _locateFinalOutputFile(
+        targetDir,
+        baseName,
+        ext,
+        run.resolvedPath,
+      );
+      if (finalPath == null) {
         throw Exception("Output file missing after processing");
       }
 

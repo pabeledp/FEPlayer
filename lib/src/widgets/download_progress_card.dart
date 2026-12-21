@@ -209,7 +209,9 @@ class DownloadProgressCard extends StatelessWidget {
                           ? (item.errorMessage ?? "Download failed")
                           : (isMerging
                               ? "Polishing & merging streams..."
-                              : "${item.formattedProgress} • ${item.formattedDownloaded}")),
+                              : (item.downloadedBytes <= 0
+                                  ? "Connecting & fetching stream..."
+                                  : "${item.formattedProgress} • ${item.formattedDownloaded}"))),
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
@@ -219,7 +221,7 @@ class DownloadProgressCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (!isCompleted && !isFailed && !isMerging) ...[
+              if (!isCompleted && !isFailed && !isMerging && item.downloadedBytes > 0) ...[
                 const SizedBox(width: 8),
                 Text(
                   "${item.formattedSpeed} • ETA ${item.eta}",
