@@ -516,7 +516,7 @@ class DownloaderController extends ChangeNotifier {
       '--retry-sleep',
       '2',
       '-N',
-      '4',
+      '2',
       '--encoding',
       'utf-8',
       '--newline',
@@ -547,11 +547,9 @@ class DownloaderController extends ChangeNotifier {
       ]);
     } else {
       final h = item.resolution.height;
-      final formatSelector = fallbackMode
-          ? (h > 0 ? 'b[height<=$h]/bv*[height<=$h]+ba/b' : 'b/bv*+ba')
-          : (h > 0
-              ? 'bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b/best'
-              : 'bv*+ba/b/best');
+      final formatSelector = h > 0
+          ? 'bv*[height<=$h]+ba/bv*+ba/b[height<=$h]/b/best'
+          : 'bv*+ba/b/best';
       args.addAll([
         '-f',
         formatSelector,
@@ -684,9 +682,22 @@ class DownloaderController extends ChangeNotifier {
     );
   }
 
+  static final RegExp _intermediateFormatPattern =
+      RegExp(r'\.f[0-9]{1,5}(-[0-9]+)?\.[^.]+$');
+
+  bool _isIntermediateStreamFile(String path) {
+    final lower = path.toLowerCase();
+    return lower.endsWith('.part') ||
+        lower.endsWith('.ytdl') ||
+        lower.endsWith('.temp') ||
+        _intermediateFormatPattern.hasMatch(lower);
+  }
+
   Future<String?> _locateFinalOutputFile(
       Directory targetDir, String baseName, String ext, String? resolvedPath) async {
-    if (resolvedPath != null && await File(resolvedPath).exists()) {
+    if (resolvedPath != null &&
+        !_isIntermediateStreamFile(resolvedPath) &&
+        await File(resolvedPath).exists()) {
       return resolvedPath;
     }
     for (final candidateExt in [ext, 'mp4', 'mkv', 'webm', 'mov', 'mp3', 'm4a']) {
@@ -699,10 +710,7 @@ class DownloaderController extends ChangeNotifier {
       await for (final entity in targetDir.list(followLinks: false)) {
         if (entity is File) {
           final name = entity.path.split(Platform.pathSeparator).last;
-          if (name.startsWith('$baseName.') &&
-              !name.endsWith('.part') &&
-              !name.endsWith('.ytdl') &&
-              !name.endsWith('.temp')) {
+          if (name.startsWith('$baseName.') && !_isIntermediateStreamFile(name)) {
             return entity.path;
           }
         }
@@ -711,14 +719,43 @@ class DownloaderController extends ChangeNotifier {
     return null;
   }
 
+  Future<void> _cleanupIntermediateStreams(
+      Directory targetDir, String baseName, String keepPath) async {
+    try {
+      await for (final entity in targetDir.list(followLinks: false)) {
+        if (entity is File && entity.path != keepPath) {
+          final name = entity.path.split(Platform.pathSeparator).last;
+          if (name.startsWith('$baseName.') && _isIntermediateStreamFile(name)) {
+            await entity.delete();
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> _runEngineDownload(String engineExe, ActiveDownload item) async {
     try {
       final targetDir = await _getDestinationDirectory(item.format);
-      final sanitizedTitle = _sanitizeFilename(item.metadata.title);
-      final qualityTag = _sanitizeFilename(item.resolution.label);
-      final baseName = "${sanitizedTitle}_$qualityTag";
       final ext = item.format == DownloadFormat.audioMp3 ? 'mp3' : 'mp4';
-      item.savePath = "${targetDir.path}${Platform.pathSeparator}$baseName.$ext";
+      String baseName;
+      if (item.savePath != null) {
+        final existingName = item.savePath!.split(Platform.pathSeparator).last;
+        final dot = existingName.lastIndexOf('.');
+        baseName = dot > 0 ? existingName.substring(0, dot) : existingName;
+      } else {
+        final sanitizedTitle = _sanitizeFilename(item.metadata.title);
+        final qualityTag = _sanitizeFilename(item.resolution.label);
+        final rawStem = "${sanitizedTitle}_$qualityTag";
+        baseName = rawStem;
+        var suffix = 2;
+        while (await File("${targetDir.path}${Platform.pathSeparator}$baseName.$ext").exists() ||
+            await File("${targetDir.path}${Platform.pathSeparator}$baseName.mkv").exists() ||
+            await File("${targetDir.path}${Platform.pathSeparator}$baseName.webm").exists()) {
+          baseName = "${rawStem}_$suffix";
+          suffix++;
+        }
+        item.savePath = "${targetDir.path}${Platform.pathSeparator}$baseName.$ext";
+      }
 
       final jsRuntime = _resolveJsRuntimePath(engineExe);
 
@@ -769,6 +806,7 @@ class DownloaderController extends ChangeNotifier {
         throw Exception("Output file missing after processing");
       }
 
+      await _cleanupIntermediateStreams(targetDir, baseName, finalPath);
       item.savePath = finalPath;
       item.status = DownloadStatus.completed;
       item.progress = 1.0;
