@@ -6,10 +6,7 @@ import '../constants/app_theme.dart';
 import '../controllers/player_controller.dart';
 import 'timeline_scrubber.dart';
 import 'volume_slider.dart';
-import 'speed_menu.dart';
-import 'sleep_timer_sheet.dart';
-import 'audio_subtitle_dialog.dart';
-import 'video_controls_sheet.dart';
+import 'player_options_menu.dart';
 
 class GlassControlsBar extends StatelessWidget {
   const GlassControlsBar({super.key});
@@ -199,11 +196,6 @@ class GlassControlsBar extends StatelessWidget {
           controller: controller,
           compact: false,
           hasActiveInside: _hasActiveMenuOptions(controller),
-          includeMute: false,
-          includeOpenFile: false,
-          includeScreenshot: false,
-          includePrevNext: false,
-          includeAlwaysOnTop: false,
         ),
         _OscIconButton(
           icon: controller.isFullscreen
@@ -296,11 +288,6 @@ class GlassControlsBar extends StatelessWidget {
           controller: controller,
           compact: true,
           hasActiveInside: _hasActiveMenuOptions(controller),
-          includeMute: false,
-          includeOpenFile: !showOpenBtn,
-          includeScreenshot: true,
-          includePrevNext: controller.playlist.length > 1 && !showPrevNext,
-          includeAlwaysOnTop: !_isMobile,
         ),
         _OscIconButton(
           icon: controller.isFullscreen
@@ -371,11 +358,6 @@ class GlassControlsBar extends StatelessWidget {
               controller: controller,
               compact: true,
               hasActiveInside: _hasActiveMenuOptions(controller),
-              includeMute: isUltraNarrow,
-              includeOpenFile: true,
-              includeScreenshot: true,
-              includePrevNext: controller.playlist.length > 1,
-              includeAlwaysOnTop: !_isMobile,
             ),
             _OscIconButton(
               icon: controller.isFullscreen
@@ -396,155 +378,26 @@ class _MoreActionsButton extends StatelessWidget {
   final FEPlayerController controller;
   final bool compact;
   final bool hasActiveInside;
-  final bool includeMute;
-  final bool includeOpenFile;
-  final bool includeScreenshot;
-  final bool includePrevNext;
-  final bool includeAlwaysOnTop;
 
   const _MoreActionsButton({
     required this.controller,
     this.compact = false,
     required this.hasActiveInside,
-    required this.includeMute,
-    required this.includeOpenFile,
-    required this.includeScreenshot,
-    required this.includePrevNext,
-    required this.includeAlwaysOnTop,
   });
 
   @override
   Widget build(BuildContext context) {
     final size = compact ? 28.0 : 34.0;
-    final loopLabel = controller.loopMode == PlayerLoopMode.one
-        ? 'Loop: Single (1)'
-        : (controller.loopMode == PlayerLoopMode.all ? 'Loop: All' : 'Loop: Off');
-    final sleepLabel = controller.sleepTimerRemaining != null
-        ? 'Sleep Timer (${(controller.sleepTimerRemaining!.inSeconds / 60).ceil()}m)'
-        : 'Sleep Timer';
-    final eqActive = controller.videoBrightness != 0 ||
-        controller.contrast != 0 ||
-        controller.videoZoom != 0 ||
-        controller.videoRotate != 0 ||
-        controller.loopFile;
 
     return PopupMenuButton<String>(
       tooltip: "Menu & Controls",
       offset: const Offset(0, -12),
-      constraints: const BoxConstraints(minWidth: 215, maxWidth: 245),
-      popUpAnimationStyle: const AnimationStyle(
-        duration: Duration(milliseconds: 120),
-        reverseDuration: Duration(milliseconds: 90),
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      ),
-      color: const Color(0xF50B1120),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: Colors.white.withOpacity(0.16)),
-      ),
-      onSelected: (val) {
-        switch (val) {
-          case 'queue':
-            controller.toggleSidebar();
-            break;
-          case 'speed':
-            SpeedMenu.show(context);
-            break;
-          case 'sub':
-            AudioSubtitleDialog.show(context);
-            break;
-          case 'eq':
-            VideoControlsSheet.show(context);
-            break;
-          case 'loop':
-            controller.toggleLoopMode();
-            final modeText = controller.loopMode == PlayerLoopMode.one
-                ? 'Single (1)'
-                : (controller.loopMode == PlayerLoopMode.all ? 'All' : 'Off');
-            controller.showOsd('Repeat: $modeText', icon: Icons.repeat_rounded);
-            break;
-          case 'sleep':
-            SleepTimerSheet.show(context);
-            break;
-          case 'prev':
-            controller.playPrevious();
-            break;
-          case 'next':
-            controller.playNext();
-            break;
-          case 'mute':
-            controller.toggleMute();
-            break;
-          case 'shot':
-            controller.takeScreenshot(includeSubtitles: true);
-            break;
-          case 'open':
-            controller.openFile();
-            break;
-          case 'ontop':
-            controller.toggleAlwaysOnTop();
-            break;
-        }
-      },
-      itemBuilder: (_) => [
-        _item(
-          'queue',
-          controller.sidebarVisible ? Icons.menu_open_rounded : Icons.queue_music_rounded,
-          'Playlist / Queue (${controller.playlist.length})',
-          active: controller.sidebarVisible,
-        ),
-        _item(
-          'speed',
-          Icons.speed_rounded,
-          'Speed: ${controller.playbackSpeed}x',
-          active: (controller.playbackSpeed - 1.0).abs() > 0.01,
-        ),
-        _item('sub', Icons.subtitles_rounded, 'Audio & Subtitles...'),
-        _item(
-          'eq',
-          Icons.tune_rounded,
-          'Equalizer & Controls...',
-          active: eqActive,
-        ),
-        _item(
-          'loop',
-          controller.loopMode == PlayerLoopMode.one
-              ? Icons.repeat_one_rounded
-              : Icons.repeat_rounded,
-          loopLabel,
-          active: controller.loopMode != PlayerLoopMode.off,
-        ),
-        _item(
-          'sleep',
-          Icons.bedtime_rounded,
-          sleepLabel,
-          active: controller.sleepTimerOption != SleepTimerOption.off,
-        ),
-        if (includePrevNext || includeMute || includeScreenshot || includeOpenFile || includeAlwaysOnTop)
-          const PopupMenuDivider(height: 8),
-        if (includePrevNext) ...[
-          _item('prev', Icons.skip_previous_rounded, 'Previous (<)'),
-          _item('next', Icons.skip_next_rounded, 'Next (>)'),
-        ],
-        if (includeMute)
-          _item(
-            'mute',
-            controller.isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-            controller.isMuted ? 'Unmute (M)' : 'Mute (M)',
-          ),
-        if (includeScreenshot)
-          _item('shot', Icons.camera_alt_rounded, 'Screenshot (S)'),
-        if (includeOpenFile)
-          _item('open', Icons.folder_open_rounded, 'Open Media File...'),
-        if (includeAlwaysOnTop)
-          _item(
-            'ontop',
-            Icons.push_pin_rounded,
-            'Always On Top: ${controller.alwaysOnTop ? "ON" : "OFF"}',
-            active: controller.alwaysOnTop,
-          ),
-      ],
+      constraints: PlayerOptionsMenu.constraints,
+      popUpAnimationStyle: PlayerOptionsMenu.animationStyle,
+      color: PlayerOptionsMenu.backgroundColor,
+      shape: PlayerOptionsMenu.shape,
+      onSelected: (val) => PlayerOptionsMenu.handleSelection(context, controller, val),
+      itemBuilder: (_) => PlayerOptionsMenu.buildItems(controller),
       child: Container(
         width: size,
         height: size,
@@ -564,30 +417,6 @@ class _MoreActionsButton extends StatelessWidget {
             color: hasActiveInside ? AppTheme.neonCyan : Colors.white.withOpacity(0.9),
           ),
         ),
-      ),
-    );
-  }
-
-  PopupMenuItem<String> _item(String value, IconData icon, String label, {bool active = false}) {
-    return PopupMenuItem<String>(
-      value: value,
-      height: 34,
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: active ? AppTheme.neonCyan : Colors.white70),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: active ? AppTheme.neonCyan : Colors.white,
-                fontSize: 12,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -737,7 +566,7 @@ class _PlayPauseButtonState extends State<_PlayPauseButton> {
                     ),
                   ),
                   child: Icon(
-                    widget.isPlaying ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                    widget.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                     key: ValueKey(widget.isPlaying),
                     color: _isHovered ? AppTheme.neonCyan : Colors.white,
                     size: iconSize,

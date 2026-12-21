@@ -8,9 +8,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_theme.dart';
 import '../controllers/player_controller.dart';
-import 'audio_subtitle_dialog.dart';
 import 'glass_card.dart';
-import 'video_controls_sheet.dart';
+import 'player_options_menu.dart';
 
 class VideoViewport extends StatefulWidget {
   const VideoViewport({super.key});
@@ -68,94 +67,19 @@ class _VideoViewportState extends State<VideoViewport> {
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final selected = await showMenu<String>(
       context: context,
-      color: const Color(0xF50B1120),
-      popUpAnimationStyle: const AnimationStyle(
-        duration: Duration(milliseconds: 120),
-        reverseDuration: Duration(milliseconds: 90),
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
-      ),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: Colors.white.withOpacity(0.16)),
-      ),
+      color: PlayerOptionsMenu.backgroundColor,
+      constraints: PlayerOptionsMenu.constraints,
+      popUpAnimationStyle: PlayerOptionsMenu.animationStyle,
+      shape: PlayerOptionsMenu.shape,
       position: RelativeRect.fromRect(
         Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 0, 0),
         Offset.zero & overlay.size,
       ),
-      items: [
-        _menuItem('play', controller.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            controller.isPlaying ? 'Pause (Space)' : 'Play (Space)'),
-        _menuItem('open', Icons.folder_open_rounded, 'Open Media File...'),
-        const PopupMenuDivider(height: 8),
-        _menuItem('tracks', Icons.subtitles_rounded, 'Audio & Subtitles...'),
-        _menuItem('engine', Icons.tune_rounded, 'Video Equalizer & Controls...'),
-        _menuItem('aspect', Icons.aspect_ratio_rounded, 'Aspect Ratio: ${controller.aspectRatioLabel} (Shift+A)'),
-        _menuItem('rotate', Icons.rotate_right_rounded, 'Rotate 90° (${controller.videoRotate}°)'),
-        const PopupMenuDivider(height: 8),
-        _menuItem('ab', Icons.repeat_rounded, controller.abLoopA == null ? 'Set A-B Loop (L)' : 'A-B Loop Active (L)'),
-        _menuItem('loop', Icons.loop_rounded, 'Loop File: ${controller.loopFile ? "ON" : "OFF"}'),
-        _menuItem('shot', Icons.camera_alt_rounded, 'Take Screenshot (S)'),
-        const PopupMenuDivider(height: 8),
-        _menuItem('ontop', Icons.push_pin_rounded, 'Always On Top: ${controller.alwaysOnTop ? "ON" : "OFF"}'),
-        _menuItem('fs', controller.isFullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-            controller.isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'),
-      ],
+      items: PlayerOptionsMenu.buildItems(controller),
     );
 
     if (!context.mounted || selected == null) return;
-    switch (selected) {
-      case 'play':
-        controller.togglePlayPause();
-        break;
-      case 'open':
-        controller.openFile();
-        break;
-      case 'tracks':
-        AudioSubtitleDialog.show(context);
-        break;
-      case 'engine':
-        VideoControlsSheet.show(context);
-        break;
-      case 'aspect':
-        controller.cycleAspectRatio();
-        break;
-      case 'rotate':
-        controller.rotateVideo90();
-        break;
-      case 'ab':
-        controller.toggleABLoop();
-        break;
-      case 'loop':
-        controller.toggleLoopFile();
-        break;
-      case 'shot':
-        controller.takeScreenshot(includeSubtitles: true);
-        break;
-      case 'ontop':
-        controller.toggleAlwaysOnTop();
-        break;
-      case 'fs':
-        controller.toggleFullscreen();
-        break;
-    }
-  }
-
-  PopupMenuItem<String> _menuItem(String value, IconData icon, String label) {
-    return PopupMenuItem<String>(
-      value: value,
-      height: 36,
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: AppTheme.neonCyan),
-          const SizedBox(width: 10),
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w500),
-          ),
-        ],
-      ),
-    );
+    PlayerOptionsMenu.handleSelection(context, controller, selected);
   }
 
   @override
