@@ -281,34 +281,15 @@ class _VideoViewportState extends State<VideoViewport> {
           // 1. Hardware-Accelerated Video Surface (isolated from HUD rebuilds)
           const _VideoSurface(),
 
-          // 2. Play / Pause Center Flash Animation
-          if (controller.showPlayPauseOverlay)
-            Center(
-              child: TweenAnimationBuilder<double>(
-                key: ValueKey(controller.isOverlayPlayIcon),
-                duration: const Duration(milliseconds: 140),
-                curve: Curves.easeOutCubic,
-                tween: Tween(begin: 0.85, end: 1.0),
-                builder: (context, scale, child) => Transform.scale(
-                  scale: scale,
-                  child: child,
-                ),
-                child: GlassCard(
-                  padding: const EdgeInsets.all(20),
-                  borderRadius: BorderRadius.circular(40),
-                  color: const Color(0xCC0B1120),
-                  borderColor: AppTheme.neonCyan.withOpacity(0.45),
-                  enableBlur: false,
-                  child: Icon(
-                    controller.isOverlayPlayIcon
-                        ? Icons.play_arrow_rounded
-                        : Icons.pause_rounded,
-                    color: Colors.white,
-                    size: 46,
-                  ),
-                ),
+          // 2. Play / Pause Center Flash Animation (shape-free smooth icon)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: _CenterPlayPauseOverlay(
+                visible: controller.showPlayPauseOverlay,
+                isPlay: controller.isOverlayPlayIcon,
               ),
             ),
+          ),
 
           // 3. Double-Tap Seek Feedback Badges (-10s / +10s)
           if (controller.showSeekLeftFeedback)
@@ -561,6 +542,99 @@ class _VideoViewportState extends State<VideoViewport> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CenterPlayPauseOverlay extends StatefulWidget {
+  final bool visible;
+  final bool isPlay;
+
+  const _CenterPlayPauseOverlay({
+    required this.visible,
+    required this.isPlay,
+  });
+
+  @override
+  State<_CenterPlayPauseOverlay> createState() => _CenterPlayPauseOverlayState();
+}
+
+class _CenterPlayPauseOverlayState extends State<_CenterPlayPauseOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _anim;
+  late final Animation<double> _opacity;
+  late final Animation<double> _scale;
+
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 160),
+      reverseDuration: const Duration(milliseconds: 200),
+    );
+    _opacity = CurvedAnimation(
+      parent: _anim,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _scale = Tween<double>(begin: 0.78, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _anim,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      ),
+    );
+    if (widget.visible) {
+      _anim.forward();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _CenterPlayPauseOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.visible && (!oldWidget.visible || widget.isPlay != oldWidget.isPlay)) {
+      _anim.forward(from: 0.0);
+    } else if (!widget.visible && oldWidget.visible) {
+      _anim.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _anim,
+      builder: (context, child) {
+        if (_anim.value == 0.0 && !widget.visible) {
+          return const SizedBox.shrink();
+        }
+        return Opacity(
+          opacity: _opacity.value,
+          child: Transform.scale(
+            scale: _scale.value,
+            child: child,
+          ),
+        );
+      },
+      child: Center(
+        child: Icon(
+          widget.isPlay ? Icons.play_arrow_rounded : Icons.pause_rounded,
+          color: Colors.white,
+          size: 62,
+          shadows: const [
+            Shadow(
+              color: Color(0x99000000),
+              blurRadius: 18,
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -706,41 +706,44 @@ class _PlayPauseButtonState extends State<_PlayPauseButton> {
 
   @override
   Widget build(BuildContext context) {
-    final size = widget.compact ? 32.0 : 38.0;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: _isHovered
-                  ? [AppTheme.neonCyan, AppTheme.electricBlue]
-                  : [AppTheme.electricBlue, AppTheme.electricBlueDark],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(widget.compact ? 9 : 11),
-            boxShadow: _isHovered
-                ? [
-                    BoxShadow(
-                      color: AppTheme.neonCyan.withOpacity(0.45),
-                      blurRadius: 14,
-                      offset: const Offset(0, 3),
+    final size = widget.compact ? 30.0 : 36.0;
+    final iconSize = widget.compact ? 22.0 : 26.0;
+    return Tooltip(
+      message: widget.isPlaying ? "Pause (Space)" : "Play (Space)",
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _isHovered = true),
+        onExit: (_) => setState(() => _isHovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Center(
+              child: AnimatedScale(
+                scale: _isHovered ? 1.12 : 1.0,
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOutCubic,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 160),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.78, end: 1.0).animate(anim),
+                      child: child,
                     ),
-                  ]
-                : AppTheme.buttonGlow,
-          ),
-          child: Center(
-            child: Icon(
-              widget.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              color: Colors.white,
-              size: widget.compact ? 20 : 23,
+                  ),
+                  child: Icon(
+                    widget.isPlaying ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                    key: ValueKey(widget.isPlaying),
+                    color: _isHovered ? AppTheme.neonCyan : Colors.white,
+                    size: iconSize,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
