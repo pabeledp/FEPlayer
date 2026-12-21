@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -52,15 +51,6 @@ class CustomTitleBar extends StatelessWidget {
                 compact: isUltraCompact,
                 onTap: () => controller.closePlayer(),
                 tooltip: "Back to Library (Esc)",
-              ),
-              SizedBox(width: isUltraCompact ? 4 : (isCompact ? 6 : 12)),
-
-              // 2. Sidebar / Playlist toggle button
-              _WindowButton(
-                icon: controller.sidebarVisible ? Icons.menu_open_rounded : Icons.menu_rounded,
-                compact: isUltraCompact,
-                onTap: () => controller.toggleSidebar(),
-                tooltip: "Toggle Queue (Ctrl+L)",
               ),
               SizedBox(width: gap),
 
@@ -162,39 +152,7 @@ class CustomTitleBar extends StatelessWidget {
                 ),
               ),
 
-              SizedBox(width: gap),
-
-              // 4 & 5. Loop Playback & Sleep Timer (inline on normal width, overflow menu on ultra-narrow)
-              if (!isUltraCompact) ...[
-                _WindowButton(
-                  icon: controller.loopMode == PlayerLoopMode.one
-                      ? Icons.repeat_one_rounded
-                      : Icons.repeat_rounded,
-                  isActive: controller.loopMode != PlayerLoopMode.off,
-                  compact: isCompact,
-                  onTap: () => _toggleLoopWithFeedback(context, controller),
-                  tooltip: "Loop Playback",
-                ),
-                SizedBox(width: isCompact ? 4 : 6),
-                _WindowButton(
-                  icon: Icons.bedtime_rounded,
-                  isActive: controller.sleepTimerOption != SleepTimerOption.off,
-                  compact: isCompact,
-                  badge: controller.sleepTimerRemaining != null
-                      ? "${(controller.sleepTimerRemaining!.inSeconds / 60).ceil()}m"
-                      : null,
-                  onTap: () => _showSleepTimerDialog(context, controller),
-                  tooltip: "Sleep Timer",
-                ),
-              ] else ...[
-                _TitleMoreMenu(
-                  controller: controller,
-                  onToggleLoop: () => _toggleLoopWithFeedback(context, controller),
-                  onOpenSleepTimer: () => _showSleepTimerDialog(context, controller),
-                ),
-              ],
-
-              // 6. Windows & Linux Caption Controls ONLY (Hidden on macOS/Mobile)
+              // Windows & Linux Caption Controls ONLY (Hidden on macOS/Mobile)
               if (_isWindowsOrLinux) ...[
                 SizedBox(width: gap),
                 Container(width: 1, height: 16, color: Colors.white.withOpacity(0.25)),
@@ -228,142 +186,6 @@ class CustomTitleBar extends StatelessWidget {
                 ),
               ],
             ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _toggleLoopWithFeedback(BuildContext context, FEPlayerController controller) {
-    controller.toggleLoopMode();
-    String modeText = "Loop Off";
-    if (controller.loopMode == PlayerLoopMode.one) {
-      modeText = "Loop Current Track (1)";
-    } else if (controller.loopMode == PlayerLoopMode.all) {
-      modeText = "Loop All";
-    }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        duration: const Duration(seconds: 2),
-        backgroundColor: const Color(0xFF0F172A),
-        content: Text(
-          "Repeat Mode: $modeText",
-          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-        ),
-      ),
-    );
-  }
-
-  void _showSleepTimerDialog(BuildContext context, FEPlayerController controller) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) {
-        return ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: const Color(0xF20F172A),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-                border: Border.all(color: Colors.white.withOpacity(0.2)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.bedtime_rounded, color: AppTheme.neonCyan, size: 22),
-                          SizedBox(width: 10),
-                          Text(
-                            "Sleep Timer",
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (controller.sleepTimerOption != SleepTimerOption.off)
-                        GestureDetector(
-                          onTap: () {
-                            controller.setSleepTimer(SleepTimerOption.off);
-                            Navigator.pop(ctx);
-                          },
-                          child: const Text(
-                            "Turn Off",
-                            style: TextStyle(
-                              color: Colors.redAccent,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    "Automatically pause and shut down playback after:",
-                    style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 20),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      _TimerPill(
-                        label: "15 Minutes",
-                        isSelected: controller.sleepTimerOption == SleepTimerOption.min15,
-                        onTap: () {
-                          controller.setSleepTimer(SleepTimerOption.min15);
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                      _TimerPill(
-                        label: "30 Minutes",
-                        isSelected: controller.sleepTimerOption == SleepTimerOption.min30,
-                        onTap: () {
-                          controller.setSleepTimer(SleepTimerOption.min30);
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                      _TimerPill(
-                        label: "45 Minutes",
-                        isSelected: controller.sleepTimerOption == SleepTimerOption.min45,
-                        onTap: () {
-                          controller.setSleepTimer(SleepTimerOption.min45);
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                      _TimerPill(
-                        label: "60 Minutes",
-                        isSelected: controller.sleepTimerOption == SleepTimerOption.min60,
-                        onTap: () {
-                          controller.setSleepTimer(SleepTimerOption.min60);
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                      _TimerPill(
-                        label: "End of Track",
-                        isSelected: controller.sleepTimerOption == SleepTimerOption.endOfTrack,
-                        onTap: () {
-                          controller.setSleepTimer(SleepTimerOption.endOfTrack);
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                ],
-              ),
-            ),
           ),
         );
       },
@@ -444,160 +266,18 @@ class _AudioVisualizerBarState extends State<_AudioVisualizerBar>
   }
 }
 
-class _TimerPill extends StatelessWidget {
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  const _TimerPill({
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          gradient: isSelected ? AppTheme.accentGradient : null,
-          color: isSelected ? null : Colors.white.withOpacity(0.12),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? AppTheme.neonCyan : Colors.white.withOpacity(0.2),
-            width: 1.0,
-          ),
-          boxShadow: isSelected ? AppTheme.buttonGlow : null,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected ? Colors.white : const Color(0xFFE2E8F0),
-            fontSize: 12,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TitleMoreMenu extends StatelessWidget {
-  final FEPlayerController controller;
-  final VoidCallback onToggleLoop;
-  final VoidCallback onOpenSleepTimer;
-
-  const _TitleMoreMenu({
-    required this.controller,
-    required this.onToggleLoop,
-    required this.onOpenSleepTimer,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final hasActive = controller.loopMode != PlayerLoopMode.off ||
-        controller.sleepTimerOption != SleepTimerOption.off;
-    final loopLabel = controller.loopMode == PlayerLoopMode.one
-        ? 'Loop: Single (1)'
-        : (controller.loopMode == PlayerLoopMode.all ? 'Loop: All' : 'Loop: Off');
-    final sleepLabel = controller.sleepTimerRemaining != null
-        ? 'Sleep Timer (${(controller.sleepTimerRemaining!.inSeconds / 60).ceil()}m)'
-        : 'Sleep Timer';
-
-    return PopupMenuButton<String>(
-      tooltip: "Playback Options",
-      color: const Color(0xF20B1120),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: Colors.white.withOpacity(0.16)),
-      ),
-      onSelected: (val) {
-        if (val == 'loop') {
-          onToggleLoop();
-        } else if (val == 'sleep') {
-          onOpenSleepTimer();
-        }
-      },
-      itemBuilder: (_) => [
-        PopupMenuItem(
-          value: 'loop',
-          height: 36,
-          child: Row(
-            children: [
-              Icon(
-                controller.loopMode == PlayerLoopMode.one
-                    ? Icons.repeat_one_rounded
-                    : Icons.repeat_rounded,
-                size: 16,
-                color: controller.loopMode != PlayerLoopMode.off
-                    ? AppTheme.neonCyan
-                    : Colors.white70,
-              ),
-              const SizedBox(width: 10),
-              Text(loopLabel, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'sleep',
-          height: 36,
-          child: Row(
-            children: [
-              Icon(
-                Icons.bedtime_rounded,
-                size: 16,
-                color: controller.sleepTimerOption != SleepTimerOption.off
-                    ? AppTheme.neonCyan
-                    : Colors.white70,
-              ),
-              const SizedBox(width: 10),
-              Text(sleepLabel, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
-            ],
-          ),
-        ),
-      ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-        decoration: BoxDecoration(
-          color: hasActive
-              ? const Color(0xFF00F2FE).withOpacity(0.25)
-              : Colors.white.withOpacity(0.08),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: hasActive
-                ? const Color(0xFF00F2FE)
-                : Colors.white.withOpacity(0.18),
-            width: 1.0,
-          ),
-        ),
-        child: Icon(
-          Icons.more_horiz_rounded,
-          size: 15,
-          color: hasActive ? const Color(0xFF00F2FE) : Colors.white,
-        ),
-      ),
-    );
-  }
-}
-
 class _WindowButton extends StatefulWidget {
   final IconData icon;
   final VoidCallback onTap;
   final bool isClose;
-  final bool isActive;
   final bool compact;
-  final String? badge;
   final String tooltip;
 
   const _WindowButton({
     required this.icon,
     required this.onTap,
     this.isClose = false,
-    this.isActive = false,
     this.compact = false,
-    this.badge,
     required this.tooltip,
   });
 
@@ -624,49 +304,25 @@ class _WindowButtonState extends State<_WindowButton> {
               vertical: widget.compact ? 3 : 4,
             ),
             decoration: BoxDecoration(
-              color: widget.isActive
-                  ? const Color(0xFF00F2FE).withOpacity(0.25)
-                  : (_isHovered
-                      ? (widget.isClose
-                          ? Colors.red.withOpacity(0.85)
-                          : Colors.white.withOpacity(0.2))
-                      : Colors.white.withOpacity(0.08)),
+              color: _isHovered
+                  ? (widget.isClose
+                      ? Colors.red.withOpacity(0.85)
+                      : Colors.white.withOpacity(0.2))
+                  : Colors.white.withOpacity(0.08),
               borderRadius: BorderRadius.circular(widget.compact ? 8 : 10),
               border: Border.all(
-                color: widget.isActive
-                    ? const Color(0xFF00F2FE)
-                    : (_isHovered
-                        ? (widget.isClose
-                            ? Colors.red.withOpacity(0.5)
-                            : Colors.white.withOpacity(0.5))
-                        : Colors.white.withOpacity(0.18)),
+                color: _isHovered
+                    ? (widget.isClose
+                        ? Colors.red.withOpacity(0.5)
+                        : Colors.white.withOpacity(0.5))
+                    : Colors.white.withOpacity(0.18),
                 width: 1.0,
               ),
-              boxShadow: widget.isActive ? AppTheme.cyanGlow : null,
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  widget.icon,
-                  size: widget.compact ? 15 : 17,
-                  color: widget.isActive
-                      ? const Color(0xFF00F2FE)
-                      : Colors.white,
-                ),
-                if (widget.badge != null) ...[
-                  const SizedBox(width: 4),
-                  Text(
-                    widget.badge!,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      color: AppTheme.neonCyan,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                ],
-              ],
+            child: Icon(
+              widget.icon,
+              size: widget.compact ? 15 : 17,
+              color: Colors.white,
             ),
           ),
         ),

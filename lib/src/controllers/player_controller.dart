@@ -10,6 +10,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:screen_brightness/screen_brightness.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 import 'package:volume_controller/volume_controller.dart';
 import 'package:window_manager/window_manager.dart';
 import 'fe_audio_handler.dart';
@@ -455,62 +456,76 @@ class FEPlayerController extends ChangeNotifier {
       }
 
       final bounds = await windowManager.getBounds();
-      final views = WidgetsBinding.instance.platformDispatcher.views;
-      double screenW = 1440.0;
-      double screenH = 900.0;
-      if (views.isNotEmpty) {
-        final display = views.first.display;
-        final dpr = display.devicePixelRatio > 0 ? display.devicePixelRatio : 1.0;
-        screenW = display.size.width / dpr;
-        screenH = display.size.height / dpr;
+      final center = bounds.center;
+
+      double workLeft = 0.0;
+      double workTop = 0.0;
+      double workW = 1440.0;
+      double workH = 860.0;
+
+      bool gotDisplayWorkArea = false;
+      try {
+        final displays = await screenRetriever.getAllDisplays();
+        Display? activeDisplay;
+        for (final d in displays) {
+          final pos = d.visiblePosition ?? Offset.zero;
+          final sz = d.visibleSize ?? d.size;
+          final rect = Rect.fromLTWH(pos.dx, pos.dy, sz.width, sz.height);
+          if (rect.contains(center)) {
+            activeDisplay = d;
+            break;
+          }
+        }
+        activeDisplay ??= await screenRetriever.getPrimaryDisplay();
+        final vPos = activeDisplay.visiblePosition ?? Offset.zero;
+        final vSize = activeDisplay.visibleSize ?? activeDisplay.size;
+        if (vSize.width > 0 && vSize.height > 0) {
+          workLeft = vPos.dx;
+          workTop = vPos.dy;
+          workW = vSize.width;
+          workH = vSize.height;
+          gotDisplayWorkArea = true;
+        }
+      } catch (_) {}
+
+      if (!gotDisplayWorkArea) {
+        final views = WidgetsBinding.instance.platformDispatcher.views;
+        if (views.isNotEmpty) {
+          final display = views.first.display;
+          final dpr = display.devicePixelRatio > 0 ? display.devicePixelRatio : 1.0;
+          workW = display.size.width / dpr;
+          workH = math.max(320.0, (display.size.height / dpr) - 48.0);
+        }
       }
 
-      final maxW = math.max(400.0, screenW * 0.90);
-      final maxH = math.max(320.0, screenH * 0.86);
       const minW = 260.0;
       const minH = 220.0;
 
+      // Expand to the largest window size within the usable screen work area
+      // that matches the video's aspect ratio (e.g., full height for vertical videos).
+      final workAspect = workW / workH;
       double targetW;
       double targetH;
 
-      if (aspect < 1.0) {
-        // Portrait video: keep comfortable height and shrink width tightly to match video
-        final preferredMinH = math.min(480.0, maxH);
-        targetH = bounds.height.clamp(preferredMinH, maxH);
+      if (aspect < workAspect) {
+        targetH = workH;
         targetW = targetH * aspect;
-        if (targetW < minW) {
-          targetW = minW;
-          targetH = (targetW / aspect).clamp(minH, maxH);
-        }
-        if (targetW > maxW) {
-          targetW = maxW;
-          targetH = (targetW / aspect).clamp(minH, maxH);
-        }
-      } else if (bounds.width < 600.0) {
-        // Transitioning from narrow portrait window to landscape/square video
-        final preferredMinH = math.min(420.0, maxH);
-        targetH = bounds.height.clamp(preferredMinH, maxH);
-        targetW = targetH * aspect;
-        if (targetW > maxW) {
-          targetW = maxW;
-          targetH = (targetW / aspect).clamp(minH, maxH);
-        }
       } else {
-        // Landscape or square video: preserve current width and fit height cleanly
-        final preferredMinW = math.min(560.0, maxW);
-        targetW = bounds.width.clamp(preferredMinW, maxW);
+        targetW = workW;
         targetH = targetW / aspect;
-        if (targetH > maxH) {
-          targetH = maxH;
-          targetW = (targetH * aspect).clamp(minW, maxW);
-        } else if (targetH < minH) {
-          targetH = minH;
-          targetW = (targetH * aspect).clamp(minW, maxW);
-        }
       }
 
-      targetW = targetW.roundToDouble();
-      targetH = targetH.roundToDouble();
+      if (targetW < minW) {
+        targetW = minW;
+        targetH = (targetW / aspect).clamp(minH, workH);
+      }
+      if (targetH < minH) {
+        targetH = minH;
+        targetW = (targetH * aspect).clamp(minW, workW);
+      }
+
+      targetW = targetW.clamp(minW, workW).roundToDouble();
+      targetH = targetH.clamp(minH, workH).roundToDouble();
 
       _awaitingAutoFit = false;
       _lastFittedAspect = aspect;
@@ -521,12 +536,8 @@ class FEPlayerController extends ChangeNotifier {
         return;
       }
 
-      final centerX = bounds.left + bounds.width / 2.0;
-      final centerY = bounds.top + bounds.height / 2.0;
-      final maxLeft = math.max(0.0, screenW - targetW);
-      final maxTop = math.max(0.0, screenH - targetH);
-      final newLeft = (centerX - targetW / 2.0).clamp(0.0, maxLeft);
-      final newTop = (centerY - targetH / 2.0).clamp(0.0, maxTop);
+      final newLeft = (workLeft + (workW - targetW) / 2.0).roundToDouble();
+      final newTop = (workTop + (workH - targetH) / 2.0).roundToDouble();
 
       await windowManager.setBounds(
         Rect.fromLTWH(newLeft, newTop, targetW, targetH),

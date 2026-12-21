@@ -8,6 +8,7 @@ import '../controllers/player_controller.dart';
 import 'timeline_scrubber.dart';
 import 'volume_slider.dart';
 import 'speed_menu.dart';
+import 'sleep_timer_sheet.dart';
 import 'audio_subtitle_dialog.dart';
 import 'video_controls_sheet.dart';
 
@@ -201,28 +202,10 @@ class GlassControlsBar extends StatelessWidget {
           const SizedBox(width: 4),
         ],
         _OscIconButton(
-          icon: Icons.subtitles_rounded,
-          tooltip: "Audio & Subtitles (J / #)",
-          onTap: () => AudioSubtitleDialog.show(context),
-        ),
-        _OscIconButton(
-          icon: Icons.tune_rounded,
-          tooltip: "Video Equalizer & Controls (Ctrl+Up/Down: Brightness)",
-          active: controller.videoBrightness != 0 ||
-              controller.contrast != 0 ||
-              controller.videoZoom != 0 ||
-              controller.videoRotate != 0 ||
-              controller.loopFile,
-          onTap: () => VideoControlsSheet.show(context),
-        ),
-        _OscIconButton(
           icon: Icons.camera_alt_rounded,
           tooltip: "Screenshot (S)",
           onTap: () => controller.takeScreenshot(includeSubtitles: true),
         ),
-        const SizedBox(width: 4),
-        const SpeedMenu(),
-        const SizedBox(width: 4),
         _OscIconButton(
           icon: Icons.folder_open_rounded,
           tooltip: "Open Media File",
@@ -235,6 +218,16 @@ class GlassControlsBar extends StatelessWidget {
             active: controller.alwaysOnTop,
             onTap: () => controller.toggleAlwaysOnTop(),
           ),
+        _MoreActionsButton(
+          controller: controller,
+          compact: false,
+          hasActiveInside: _hasActiveMenuOptions(controller),
+          includeMute: false,
+          includeOpenFile: false,
+          includeScreenshot: false,
+          includePrevNext: false,
+          includeAlwaysOnTop: false,
+        ),
         _OscIconButton(
           icon: controller.isFullscreen
               ? Icons.fullscreen_exit_rounded
@@ -246,14 +239,21 @@ class GlassControlsBar extends StatelessWidget {
     );
   }
 
+  bool _hasActiveMenuOptions(FEPlayerController controller) =>
+      controller.sidebarVisible ||
+      controller.loopMode != PlayerLoopMode.off ||
+      controller.sleepTimerOption != SleepTimerOption.off ||
+      (controller.playbackSpeed - 1.0).abs() > 0.01 ||
+      _isEngineActive(controller);
+
   Widget _buildMediumToolbar(
     BuildContext context,
     FEPlayerController controller,
     String rightTime,
     double width,
   ) {
-    final showPrevNext = controller.playlist.length > 1 && width >= 540;
-    final showOpenBtn = width >= 510;
+    final showPrevNext = controller.playlist.length > 1 && width >= 520;
+    final showOpenBtn = width >= 490;
 
     return Row(
       children: [
@@ -328,22 +328,6 @@ class GlassControlsBar extends StatelessWidget {
           _buildAbLoopBadge(controller),
           const SizedBox(width: 4),
         ],
-        _OscIconButton(
-          icon: Icons.subtitles_rounded,
-          tooltip: "Audio & Subtitles (J / #)",
-          compact: true,
-          onTap: () => AudioSubtitleDialog.show(context),
-        ),
-        _OscIconButton(
-          icon: Icons.tune_rounded,
-          tooltip: "Video Equalizer & Controls",
-          compact: true,
-          active: _isEngineActive(controller),
-          onTap: () => VideoControlsSheet.show(context),
-        ),
-        const SizedBox(width: 2),
-        const SpeedMenu(),
-        const SizedBox(width: 2),
         if (showOpenBtn)
           _OscIconButton(
             icon: Icons.folder_open_rounded,
@@ -354,10 +338,10 @@ class GlassControlsBar extends StatelessWidget {
         _MoreActionsButton(
           controller: controller,
           compact: true,
+          hasActiveInside: _hasActiveMenuOptions(controller),
           includeMute: false,
-          includeSubtitles: false,
-          includeEqualizer: false,
           includeOpenFile: !showOpenBtn,
+          includeScreenshot: true,
           includePrevNext: controller.playlist.length > 1 && !showPrevNext,
           includeAlwaysOnTop: !_isMobile,
         ),
@@ -379,7 +363,7 @@ class GlassControlsBar extends StatelessWidget {
     String rightTime,
     double width,
   ) {
-    final isUltraNarrow = width < 330;
+    final isUltraNarrow = width < 300;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -441,7 +425,7 @@ class GlassControlsBar extends StatelessWidget {
               compact: true,
               onTap: () => controller.seekRelative(5),
             ),
-            if (!isUltraNarrow) ...[
+            if (!isUltraNarrow)
               _OscIconButton(
                 icon: controller.isMuted || controller.volume == 0
                     ? Icons.volume_off_rounded
@@ -450,28 +434,13 @@ class GlassControlsBar extends StatelessWidget {
                 compact: true,
                 onTap: () => controller.toggleMute(),
               ),
-              _OscIconButton(
-                icon: Icons.subtitles_rounded,
-                tooltip: "Audio & Subtitles",
-                compact: true,
-                onTap: () => AudioSubtitleDialog.show(context),
-              ),
-              _OscIconButton(
-                icon: Icons.tune_rounded,
-                tooltip: "Video Equalizer & Controls",
-                compact: true,
-                active: _isEngineActive(controller),
-                onTap: () => VideoControlsSheet.show(context),
-              ),
-            ],
-            const SpeedMenu(),
             _MoreActionsButton(
               controller: controller,
               compact: true,
+              hasActiveInside: _hasActiveMenuOptions(controller),
               includeMute: isUltraNarrow,
-              includeSubtitles: isUltraNarrow,
-              includeEqualizer: isUltraNarrow,
               includeOpenFile: true,
+              includeScreenshot: true,
               includePrevNext: controller.playlist.length > 1,
               includeAlwaysOnTop: !_isMobile,
             ),
@@ -493,20 +462,20 @@ class GlassControlsBar extends StatelessWidget {
 class _MoreActionsButton extends StatelessWidget {
   final FEPlayerController controller;
   final bool compact;
+  final bool hasActiveInside;
   final bool includeMute;
-  final bool includeSubtitles;
-  final bool includeEqualizer;
   final bool includeOpenFile;
+  final bool includeScreenshot;
   final bool includePrevNext;
   final bool includeAlwaysOnTop;
 
   const _MoreActionsButton({
     required this.controller,
     this.compact = false,
+    required this.hasActiveInside,
     required this.includeMute,
-    required this.includeSubtitles,
-    required this.includeEqualizer,
     required this.includeOpenFile,
+    required this.includeScreenshot,
     required this.includePrevNext,
     required this.includeAlwaysOnTop,
   });
@@ -514,16 +483,51 @@ class _MoreActionsButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = compact ? 28.0 : 34.0;
+    final loopLabel = controller.loopMode == PlayerLoopMode.one
+        ? 'Loop: Single (1)'
+        : (controller.loopMode == PlayerLoopMode.all ? 'Loop: All' : 'Loop: Off');
+    final sleepLabel = controller.sleepTimerRemaining != null
+        ? 'Sleep Timer (${(controller.sleepTimerRemaining!.inSeconds / 60).ceil()}m)'
+        : 'Sleep Timer';
+    final eqActive = controller.videoBrightness != 0 ||
+        controller.contrast != 0 ||
+        controller.videoZoom != 0 ||
+        controller.videoRotate != 0 ||
+        controller.loopFile;
+
     return PopupMenuButton<String>(
-      tooltip: "More Controls",
-      offset: const Offset(0, -220),
+      tooltip: "Menu & Controls",
+      offset: const Offset(0, -12),
+      constraints: const BoxConstraints(minWidth: 215, maxWidth: 245),
       color: const Color(0xF20B1120),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: Colors.white.withOpacity(0.16)),
       ),
       onSelected: (val) {
         switch (val) {
+          case 'queue':
+            controller.toggleSidebar();
+            break;
+          case 'speed':
+            SpeedMenu.show(context);
+            break;
+          case 'sub':
+            AudioSubtitleDialog.show(context);
+            break;
+          case 'eq':
+            VideoControlsSheet.show(context);
+            break;
+          case 'loop':
+            controller.toggleLoopMode();
+            final modeText = controller.loopMode == PlayerLoopMode.one
+                ? 'Single (1)'
+                : (controller.loopMode == PlayerLoopMode.all ? 'All' : 'Off');
+            controller.showOsd('Repeat: $modeText', icon: Icons.repeat_rounded);
+            break;
+          case 'sleep':
+            SleepTimerSheet.show(context);
+            break;
           case 'prev':
             controller.playPrevious();
             break;
@@ -532,12 +536,6 @@ class _MoreActionsButton extends StatelessWidget {
             break;
           case 'mute':
             controller.toggleMute();
-            break;
-          case 'sub':
-            AudioSubtitleDialog.show(context);
-            break;
-          case 'eq':
-            VideoControlsSheet.show(context);
             break;
           case 'shot':
             controller.takeScreenshot(includeSubtitles: true);
@@ -551,6 +549,41 @@ class _MoreActionsButton extends StatelessWidget {
         }
       },
       itemBuilder: (_) => [
+        _item(
+          'queue',
+          controller.sidebarVisible ? Icons.menu_open_rounded : Icons.queue_music_rounded,
+          'Playlist / Queue (${controller.playlist.length})',
+          active: controller.sidebarVisible,
+        ),
+        _item(
+          'speed',
+          Icons.speed_rounded,
+          'Speed: ${controller.playbackSpeed}x',
+          active: (controller.playbackSpeed - 1.0).abs() > 0.01,
+        ),
+        _item('sub', Icons.subtitles_rounded, 'Audio & Subtitles...'),
+        _item(
+          'eq',
+          Icons.tune_rounded,
+          'Equalizer & Controls...',
+          active: eqActive,
+        ),
+        _item(
+          'loop',
+          controller.loopMode == PlayerLoopMode.one
+              ? Icons.repeat_one_rounded
+              : Icons.repeat_rounded,
+          loopLabel,
+          active: controller.loopMode != PlayerLoopMode.off,
+        ),
+        _item(
+          'sleep',
+          Icons.bedtime_rounded,
+          sleepLabel,
+          active: controller.sleepTimerOption != SleepTimerOption.off,
+        ),
+        if (includePrevNext || includeMute || includeScreenshot || includeOpenFile || includeAlwaysOnTop)
+          const PopupMenuDivider(height: 8),
         if (includePrevNext) ...[
           _item('prev', Icons.skip_previous_rounded, 'Previous (<)'),
           _item('next', Icons.skip_next_rounded, 'Next (>)'),
@@ -561,11 +594,8 @@ class _MoreActionsButton extends StatelessWidget {
             controller.isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
             controller.isMuted ? 'Unmute (M)' : 'Mute (M)',
           ),
-        if (includeSubtitles)
-          _item('sub', Icons.subtitles_rounded, 'Audio & Subtitles...'),
-        if (includeEqualizer)
-          _item('eq', Icons.tune_rounded, 'Video Equalizer & Controls...'),
-        _item('shot', Icons.camera_alt_rounded, 'Screenshot (S)'),
+        if (includeScreenshot)
+          _item('shot', Icons.camera_alt_rounded, 'Screenshot (S)'),
         if (includeOpenFile)
           _item('open', Icons.folder_open_rounded, 'Open Media File...'),
         if (includeAlwaysOnTop)
@@ -576,14 +606,23 @@ class _MoreActionsButton extends StatelessWidget {
             active: controller.alwaysOnTop,
           ),
       ],
-      child: SizedBox(
+      child: Container(
         width: size,
         height: size,
+        decoration: BoxDecoration(
+          color: hasActiveInside
+              ? AppTheme.electricBlue.withOpacity(0.24)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          border: hasActiveInside
+              ? Border.all(color: AppTheme.neonCyan.withOpacity(0.55), width: 1)
+              : null,
+        ),
         child: Center(
           child: Icon(
             Icons.more_horiz_rounded,
-            size: compact ? 17 : 19,
-            color: Colors.white.withOpacity(0.86),
+            size: compact ? 18 : 20,
+            color: hasActiveInside ? AppTheme.neonCyan : Colors.white.withOpacity(0.9),
           ),
         ),
       ),
@@ -598,12 +637,15 @@ class _MoreActionsButton extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: active ? AppTheme.neonCyan : Colors.white70),
           const SizedBox(width: 10),
-          Text(
-            label,
-            style: TextStyle(
-              color: active ? AppTheme.neonCyan : Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
+          Expanded(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: active ? AppTheme.neonCyan : Colors.white,
+                fontSize: 12,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              ),
             ),
           ),
         ],
