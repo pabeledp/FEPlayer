@@ -549,7 +549,7 @@ class _CenterPlayPauseOverlayState extends State<_CenterPlayPauseOverlay>
       },
       child: Center(
         child: Icon(
-          widget.isPlay ? Icons.play_arrow_rounded : Icons.pause_rounded,
+          widget.isPlay ? Icons.pause_rounded : Icons.play_arrow_rounded,
           color: Colors.white,
           size: 62,
           shadows: const [
