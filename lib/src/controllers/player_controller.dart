@@ -302,10 +302,19 @@ class FEPlayerController extends ChangeNotifier {
         title: 'FE Player',
       ),
     );
-    videoController = VideoController(player);
+    videoController = VideoController(
+      player,
+      configuration: const VideoControllerConfiguration(
+        enableHardwareAcceleration: true,
+        hwdec: 'auto-safe',
+      ),
+    );
 
-    // Apply full native video engine configuration
+    // Apply full native video engine configuration immediately and after VideoController attaches
     _configureVideoEngine();
+    unawaited(
+      videoController.platform.future.then((_) => _configureVideoEngine()).catchError((_) {}),
+    );
 
     // Setup OS Lockscreen / Notification Control Callbacks
     if (audioHandler != null) {
@@ -328,14 +337,22 @@ class FEPlayerController extends ChangeNotifier {
       notifyListeners();
     });
 
+    var lastPosNotify = DateTime.fromMillisecondsSinceEpoch(0);
     player.stream.position.listen((pos) {
       _position = pos;
       // Enforce A-B loop if both A and B are set
       if (_abLoopA != null && _abLoopB != null && pos >= _abLoopB!) {
         player.seek(_abLoopA!);
       }
-      _syncAudioServiceNotification();
-      notifyListeners();
+      final now = DateTime.now();
+      final minIntervalMs = _controlsVisible ? 200 : 500;
+      if (now.difference(lastPosNotify).inMilliseconds >= minIntervalMs) {
+        lastPosNotify = now;
+        if (audioHandler != null) {
+          _syncAudioServiceNotification();
+        }
+        notifyListeners();
+      }
     });
 
     player.stream.duration.listen((dur) {
@@ -600,11 +617,20 @@ class FEPlayerController extends ChangeNotifier {
 
     try {
       await Future.wait([
-        native.setProperty('hwdec', _hwdecEnabled ? (Platform.isWindows ? 'auto-copy' : 'auto-safe') : 'no'),
+        native.setProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no'),
+        native.setProperty('vd-lavc-threads', '0'),
+        native.setProperty('scale', 'bilinear'),
+        native.setProperty('dscale', 'bilinear'),
+        native.setProperty('cscale', 'bilinear'),
+        native.setProperty('correct-downscaling', 'no'),
+        native.setProperty('sigmoid-upscaling', 'no'),
+        native.setProperty('interpolation', 'no'),
+        native.setProperty('opengl-pbo', 'yes'),
+        native.setProperty('framedrop', 'vo'),
         native.setProperty('volume-max', '150'),
         native.setProperty('keep-open', 'yes'),
         native.setProperty('cache', 'yes'),
-        native.setProperty('demuxer-max-bytes', '128MiB'),
+        native.setProperty('demuxer-max-bytes', '192MiB'),
         native.setProperty('demuxer-max-back-bytes', '64MiB'),
         native.setProperty('sub-auto', 'fuzzy'),
         native.setProperty('audio-pitch-correction', 'yes'),
@@ -1193,7 +1219,7 @@ class FEPlayerController extends ChangeNotifier {
   // Filters & Hardware Decoding
   Future<void> toggleHwdec() async {
     _hwdecEnabled = !_hwdecEnabled;
-    await _setEngineProperty('hwdec', _hwdecEnabled ? (Platform.isWindows ? 'auto-copy' : 'auto-safe') : 'no');
+    await _setEngineProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no');
     showOsd('Hardware Decoding: ${_hwdecEnabled ? "AUTO" : "OFF"}', icon: Icons.memory_rounded);
   }
 
