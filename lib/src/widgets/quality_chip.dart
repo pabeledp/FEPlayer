@@ -62,9 +62,9 @@ class QualityChip extends StatelessWidget {
               resolution.label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w800,
+                fontWeight: isSelected ? FontWeight.w500 : FontWeight.w400,
                 color: isSelected ? Colors.white : const Color(0xFF0F172A),
-                letterSpacing: 0.3,
+                letterSpacing: 0.1,
               ),
             ),
             const SizedBox(width: 6),
@@ -72,7 +72,7 @@ class QualityChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
                 color: isSelected
-                    ? Colors.black.withOpacity(0.22)
+                    ? Colors.black.withOpacity(0.18)
                     : const Color(0xFFE2E8F0),
                 borderRadius: BorderRadius.circular(6),
               ),
@@ -80,8 +80,8 @@ class QualityChip extends StatelessWidget {
                 resolution.formattedSize,
                 style: TextStyle(
                   fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  color: isSelected ? Colors.white : const Color(0xFF334155),
+                  fontWeight: FontWeight.w400,
+                  color: isSelected ? Colors.white : const Color(0xFF475569),
                 ),
               ),
             ),

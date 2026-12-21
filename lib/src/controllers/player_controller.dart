@@ -600,7 +600,7 @@ class FEPlayerController extends ChangeNotifier {
 
     try {
       await Future.wait([
-        native.setProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no'),
+        native.setProperty('hwdec', _hwdecEnabled ? (Platform.isWindows ? 'auto-copy' : 'auto-safe') : 'no'),
         native.setProperty('volume-max', '150'),
         native.setProperty('keep-open', 'yes'),
         native.setProperty('cache', 'yes'),
@@ -1193,7 +1193,7 @@ class FEPlayerController extends ChangeNotifier {
   // Filters & Hardware Decoding
   Future<void> toggleHwdec() async {
     _hwdecEnabled = !_hwdecEnabled;
-    await _setEngineProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no');
+    await _setEngineProperty('hwdec', _hwdecEnabled ? (Platform.isWindows ? 'auto-copy' : 'auto-safe') : 'no');
     showOsd('Hardware Decoding: ${_hwdecEnabled ? "AUTO" : "OFF"}', icon: Icons.memory_rounded);
   }
 

@@ -60,6 +60,18 @@ class DownloaderController extends ChangeNotifier {
     return null;
   }
 
+  String? _resolveJsRuntimePath(String engineExe) {
+    final engineDir = File(engineExe).parent.path;
+    final runtimePath = '$engineDir${Platform.pathSeparator}fe_js_runtime.exe';
+    if (File(runtimePath).existsSync()) return runtimePath;
+    return null;
+  }
+
+  Map<String, String> get _engineEnvironment => const {
+        'PYTHONUTF8': '1',
+        'PYTHONIOENCODING': 'utf-8',
+      };
+
   // Detected link platform
   String detectPlatform(String url) {
     final lower = url.toLowerCase();
@@ -152,19 +164,27 @@ class DownloaderController extends ChangeNotifier {
 
   Future<DownloadMetadata> _fetchMetadataWithEngine(String engineExe, String url) async {
     final engineDir = File(engineExe).parent.path;
+    final jsRuntime = _resolveJsRuntimePath(engineExe);
+    final args = <String>[
+      '--dump-single-json',
+      '--no-playlist',
+      '--no-warnings',
+      '--no-check-certificates',
+      '--encoding',
+      'utf-8',
+      '--ffmpeg-location',
+      engineDir,
+      if (jsRuntime != null) ...['--js-runtimes', 'quickjs:$jsRuntime'],
+      url,
+    ];
     final result = await Process.run(
       engineExe,
-      [
-        '--dump-single-json',
-        '--no-playlist',
-        '--no-warnings',
-        '--no-check-certificates',
-        '--ffmpeg-location',
-        engineDir,
-        url,
-      ],
+      args,
       runInShell: false,
-    ).timeout(const Duration(seconds: 35));
+      environment: _engineEnvironment,
+      stdoutEncoding: const Utf8Codec(allowMalformed: true),
+      stderrEncoding: const Utf8Codec(allowMalformed: true),
+    ).timeout(const Duration(seconds: 50));
 
     if (result.exitCode != 0 || result.stdout.toString().trim().isEmpty) {
       throw Exception(result.stderr.toString());
@@ -461,15 +481,23 @@ class DownloaderController extends ChangeNotifier {
       item.savePath = expectedPath;
 
       final engineDir = File(engineExe).parent.path;
+      final jsRuntime = _resolveJsRuntimePath(engineExe);
       final args = <String>[
         '--no-playlist',
         '--no-warnings',
         '--no-check-certificates',
         '--continue',
+        '--retries',
+        '5',
+        '--fragment-retries',
+        '5',
+        '--encoding',
+        'utf-8',
         '--newline',
         '--progress',
         '--ffmpeg-location',
         engineDir,
+        if (jsRuntime != null) ...['--js-runtimes', 'quickjs:$jsRuntime'],
         '--progress-template',
         'download:FEPROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s',
         '--progress-template',
@@ -505,16 +533,18 @@ class DownloaderController extends ChangeNotifier {
 
       args.add(item.metadata.sourceUrl);
 
-      final process = await Process.start(engineExe, args, runInShell: false);
+      final process = await Process.start(
+        engineExe,
+        args,
+        runInShell: false,
+        environment: _engineEnvironment,
+      );
       _activeProcesses[item.id] = process;
 
       var lastUiUpdate = DateTime.now();
       String? resolvedFinalPath;
 
-      final stdoutDone = process.stdout
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen((line) {
+      void handleEngineLine(String line) {
         if (line.startsWith('FEPROG|')) {
           final parts = line.split('|');
           if (parts.length >= 5) {
@@ -549,14 +579,27 @@ class DownloaderController extends ChangeNotifier {
             resolvedFinalPath = p;
           }
         }
-      }).asFuture<void>();
+      }
+
+      const utf8Safe = Utf8Decoder(allowMalformed: true);
+      final stdoutDone = process.stdout
+          .transform(utf8Safe)
+          .transform(const LineSplitter())
+          .listen(handleEngineLine)
+          .asFuture<void>();
 
       final stderrBuf = StringBuffer();
       final stderrDone = process.stderr
-          .transform(utf8.decoder)
+          .transform(utf8Safe)
           .transform(const LineSplitter())
           .listen((line) {
-        stderrBuf.writeln(line);
+        if (line.startsWith('FEMERGE|') ||
+            line.startsWith('FEPROG|') ||
+            line.startsWith('FEFILE|')) {
+          handleEngineLine(line);
+        } else {
+          stderrBuf.writeln(line);
+        }
       }).asFuture<void>();
 
       final exitCode = await process.exitCode;

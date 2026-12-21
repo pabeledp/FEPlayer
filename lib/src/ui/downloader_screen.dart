@@ -104,10 +104,10 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                       ),
                       const SizedBox(height: 2),
                       const Text(
-                        "Paste link to extract 4K/1080p video or high-quality audio",
+                        "Drop a link to grab crisp 4K/1080p video or studio-grade audio",
                         style: TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w400,
                           color: Color(0xFF475569),
                         ),
                       ),
@@ -159,7 +159,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                         ),
                         style: const TextStyle(
                           fontSize: 13,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w400,
                           color: Color(0xFF0F172A),
                         ),
                       ),
@@ -185,7 +185,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                               "Paste Link",
                               style: TextStyle(
                                 fontSize: 12,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w600,
                                 color: Color(0xFF2563EB),
                               ),
                             ),
@@ -243,10 +243,10 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                     Icon(Icons.downloading_rounded, size: 18, color: Color(0xFF2563EB)),
                     SizedBox(width: 8),
                     Text(
-                      "Active Downloads",
+                      "Downloading Queue",
                       style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
                         color: Color(0xFF0F172A),
                       ),
                     ),
@@ -264,10 +264,10 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                     Icon(Icons.check_circle_outline_rounded, size: 18, color: Colors.green),
                     SizedBox(width: 8),
                     Text(
-                      "Completed Downloads",
+                      "Saved to Your Library",
                       style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
                         color: Color(0xFF0F172A),
                       ),
                     ),
@@ -459,11 +459,11 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
           // Row 3: Resolution / Quality Chips
           if (!isAudio) ...[
             const Text(
-              "Select Resolution:",
+              "Choose Video Quality",
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF0F172A),
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF475569),
               ),
             ),
             const SizedBox(height: 8),
@@ -504,13 +504,15 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      isAudio ? "Download Now (MP3 Audio)" : "Download Now (${downloader.selectedResolution?.label ?? 'Video'})",
+                      isAudio
+                          ? "Save MP3 Audio (320 kbps)"
+                          : "Get ${downloader.selectedResolution?.label ?? 'Video'} Now",
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 14,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.3,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.2,
                       ),
                     ),
                   ),
@@ -572,7 +574,7 @@ class _SegmentTab extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                   color: isSelected ? const Color(0xFF0F172A) : const Color(0xFF64748B),
                 ),
               ),

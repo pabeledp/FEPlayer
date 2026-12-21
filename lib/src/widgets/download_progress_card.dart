@@ -59,7 +59,7 @@ class DownloadProgressCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
                         color: Color(0xFF0F172A),
                       ),
                     ),
@@ -70,7 +70,7 @@ class DownloadProgressCard extends StatelessWidget {
                           item.metadata.author,
                           style: const TextStyle(
                             fontSize: 11,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w400,
                             color: Color(0xFF475569),
                           ),
                         ),
@@ -86,7 +86,7 @@ class DownloadProgressCard extends StatelessWidget {
                             item.resolution.label,
                             style: TextStyle(
                               fontSize: 10,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w500,
                               color: isCompleted ? Colors.white : const Color(0xFF1D4ED8),
                             ),
                           ),
@@ -204,17 +204,17 @@ class DownloadProgressCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   isCompleted
-                      ? "Completed"
+                      ? "Ready in Library"
                       : (isFailed
                           ? (item.errorMessage ?? "Download failed")
                           : (isMerging
-                              ? "Finalizing & muxing media..."
+                              ? "Polishing & merging streams..."
                               : "${item.formattedProgress} • ${item.formattedDownloaded}")),
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: isFailed ? Colors.red : const Color(0xFF0F172A),
+                    fontWeight: FontWeight.w400,
+                    color: isFailed ? Colors.red : const Color(0xFF334155),
                     fontFamily: 'monospace',
                   ),
                 ),
@@ -222,11 +222,11 @@ class DownloadProgressCard extends StatelessWidget {
               if (!isCompleted && !isFailed && !isMerging) ...[
                 const SizedBox(width: 8),
                 Text(
-                  "${item.formattedSpeed} • ETA: ${item.eta}",
+                  "${item.formattedSpeed} • ETA ${item.eta}",
                   style: const TextStyle(
                     fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF334155),
+                    fontWeight: FontWeight.w400,
+                    color: Color(0xFF475569),
                     fontFamily: 'monospace',
                   ),
                 ),

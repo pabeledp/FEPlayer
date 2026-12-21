@@ -14,20 +14,20 @@ class DynamicIslandToast extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedPositioned(
-      duration: const Duration(milliseconds: 400),
-      curve: Curves.easeOutBack,
-      top: isVisible ? 16 : -80,
-      left: 0,
-      right: 0,
-      child: Center(
+    return IgnorePointer(
+      ignoring: !isVisible,
+      child: AnimatedSlide(
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+        offset: isVisible ? Offset.zero : const Offset(0, -1.6),
         child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 300),
+          duration: const Duration(milliseconds: 260),
           opacity: isVisible ? 1.0 : 0.0,
           child: GlassCard(
+            enableBlur: false,
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             borderRadius: BorderRadius.circular(30),
-            color: const Color(0xE60F172A), // Apple dark glass capsule
+            color: const Color(0xF20F172A), // Apple dark glass capsule
             borderColor: AppTheme.neonCyan.withOpacity(0.4),
             borderWidth: 1.2,
             shadows: [

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
@@ -45,10 +46,17 @@ class _MainShellState extends State<MainShell> {
   Future<void> _revealWindow() async {
     if (!_isDesktop) return;
     if (widget.startInPlayer && mounted) {
-      // Wait briefly for initial video auto-fit sizing so the window opens cleanly in place
-      await context.read<FEPlayerController>().waitForInitialAutoFit(
-            timeout: const Duration(milliseconds: 400),
-          );
+      final player = context.read<FEPlayerController>();
+      // Wait for initial video auto-fit sizing and first decoded video frame so
+      // the window opens directly at the video size with zero white flash.
+      await player.waitForInitialAutoFit(
+        timeout: const Duration(milliseconds: 1400),
+      );
+      try {
+        await player.videoController.waitUntilFirstFrameRendered
+            .timeout(const Duration(milliseconds: 900));
+      } catch (_) {}
+      await SchedulerBinding.instance.endOfFrame;
     }
     await windowManager.show();
     await windowManager.focus();
@@ -179,19 +187,18 @@ class _MainShellState extends State<MainShell> {
                     ),
                   ),
 
-                  // Top Dynamic Island Capsule Notification
-                  if (downloader.showToast && downloader.toastMessage != null)
-                    Positioned(
-                      top: 16,
-                      left: 0,
-                      right: 0,
-                      child: Center(
-                        child: DynamicIslandToast(
-                          message: downloader.toastMessage!,
-                          isVisible: downloader.showToast,
-                        ),
+                  // Top Dynamic Island Capsule Notification (properly parented inside Stack)
+                  Positioned(
+                    top: 16,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: DynamicIslandToast(
+                        message: downloader.toastMessage ?? '',
+                        isVisible: downloader.showToast && downloader.toastMessage != null,
                       ),
                     ),
+                  ),
                 ],
               ),
       ),

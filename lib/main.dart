@@ -55,6 +55,19 @@ Future<void> main(List<String> args) async {
     );
 
     await windowManager.waitUntilReadyToShow(windowOptions, () async {});
+
+    // Re-apply solid black effect after TitleBarStyle.hidden so DWM/backing stays black on player launch
+    if (Platform.isWindows) {
+      await Window.setEffect(
+        effect: initialMediaPath != null
+            ? WindowEffect.solid
+            : WindowEffect.acrylic,
+        color: initialMediaPath != null
+            ? Colors.black
+            : const Color(0x33F8FAFC),
+        dark: initialMediaPath != null,
+      );
+    }
   }
 
   // Initialize AudioService for Lockscreen & Notification Center Controls
