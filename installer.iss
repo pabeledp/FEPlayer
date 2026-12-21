@@ -39,7 +39,11 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Registry]
 ; Open With Applications registration for Windows File Explorer
-Root: HKA; Subkey: "Software\Classes\Applications\fe_player.exe"; ValueType: string; ValueName: ""; ValueData: "FE Player - Multimedia Organizer"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\fe_player.exe"; ValueType: string; ValueName: ""; ValueData: "FE Player"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\fe_player.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "FE Player"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\fe_player.exe\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "FE Player"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache"; ValueType: string; ValueName: "{app}\fe_player.exe.FriendlyAppName"; ValueData: "FE Player"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache"; ValueType: string; ValueName: "{app}\fe_player.exe.ApplicationCompany"; ValueData: "FE Player"; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\fe_player.exe\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\fe_player.exe\SupportedTypes"; ValueType: string; ValueName: ".mkv"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\fe_player.exe\SupportedTypes"; ValueType: string; ValueName: ".avi"; ValueData: ""
