@@ -407,28 +407,44 @@ class FEPlayerController extends ChangeNotifier {
     videoController.rect.addListener(_videoRectListener!);
 
     _videoParamsSub = player.stream.videoParams.listen((params) {
+      final pw = (params.dw != null && params.dw! > 0)
+          ? params.dw!.toDouble()
+          : (params.w ?? 0).toDouble();
+      final ph = (params.dh != null && params.dh! > 0)
+          ? params.dh!.toDouble()
+          : (params.h ?? 0).toDouble();
+      if (pw > 0 && ph > 0) {
+        final rot = (params.rotate ?? 0) % 360;
+        final isRotated = rot == 90 || rot == 270;
+        _nativeVideoWidth ??= isRotated ? ph : pw;
+        _nativeVideoHeight ??= isRotated ? pw : ph;
+        // Re-sync after media_kit's internal videoParams handler finishes
+        unawaited(
+          Future.delayed(const Duration(milliseconds: 120), () {
+            if (mountedSafe()) {
+              _syncOptimalVideoSurfaceSize();
+            }
+          }),
+        );
+      }
       // Prefer videoController.rect when available as it already includes SAR & rotation.
       final rect = videoController.rect.value;
       if (rect != null && rect.width > 0 && rect.height > 0) {
         _onVideoDimensionsAvailable(rect.width, rect.height);
         return;
       }
-      final w = (params.dw != null && params.dw! > 0)
-          ? params.dw!.toDouble()
-          : (params.w ?? 0).toDouble();
-      final h = (params.dh != null && params.dh! > 0)
-          ? params.dh!.toDouble()
-          : (params.h ?? 0).toDouble();
-      if (w > 0 && h > 0) {
+      if (pw > 0 && ph > 0) {
         final rot = (params.rotate ?? 0) % 360;
         final isRotated = rot == 90 || rot == 270;
         final aspect = (params.aspect != null && params.aspect! > 0)
             ? (isRotated ? 1.0 / params.aspect! : params.aspect!)
-            : (isRotated ? h / w : w / h);
+            : (isRotated ? ph / pw : pw / ph);
         _onVideoAspectAvailable(aspect);
       }
     });
   }
+
+  bool mountedSafe() => _isPlayerActive;
 
   void _onVideoDimensionsAvailable(double width, double height) {
     if (width <= 0 || height <= 0) return;
@@ -456,8 +472,8 @@ class FEPlayerController extends ChangeNotifier {
     final views = WidgetsBinding.instance.platformDispatcher.views;
     if (views.isEmpty) return;
     final displaySize = views.first.display.size;
-    final maxW = displaySize.width > 0 ? displaySize.width : 1920.0;
-    final maxH = displaySize.height > 0 ? displaySize.height : 1080.0;
+    final maxW = math.min(displaySize.width > 0 ? displaySize.width : 1920.0, 2560.0);
+    final maxH = math.min(displaySize.height > 0 ? displaySize.height : 1080.0, 1440.0);
 
     if (nativeW <= maxW && nativeH <= maxH) {
       if (_lastAppliedSurfaceSize != null) {
@@ -468,11 +484,19 @@ class FEPlayerController extends ChangeNotifier {
     }
 
     final scale = math.min(maxW / nativeW, maxH / nativeH);
-    final targetW = math.max(2, ((nativeW * scale).round() ~/ 2) * 2);
+    var targetW = math.max(2, ((nativeW * scale).round() ~/ 2) * 2);
     final targetH = math.max(2, ((nativeH * scale).round() ~/ 2) * 2);
-    final target = (targetW, targetH);
-    if (_lastAppliedSurfaceSize == target) return;
-    _lastAppliedSurfaceSize = target;
+    final currentRect = videoController.rect.value;
+    final needsReapply = currentRect != null &&
+        (currentRect.width > maxW + 2 || currentRect.height > maxH + 2);
+    if (!needsReapply && _lastAppliedSurfaceSize == (targetW, targetH)) {
+      return;
+    }
+    // Bypass media_kit's cached width check if its internal listener reverted to native 4K.
+    if (needsReapply && _lastAppliedSurfaceSize?.$1 == targetW && targetW > 4) {
+      targetW -= 2;
+    }
+    _lastAppliedSurfaceSize = (targetW, targetH);
     unawaited(videoController.setSize(width: targetW, height: targetH));
   }
 
@@ -667,6 +691,7 @@ class FEPlayerController extends ChangeNotifier {
       await Future.wait([
         native.setProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no'),
         native.setProperty('hwdec-codecs', 'all'),
+        native.setProperty('vd-lavc-dr', 'yes'),
         native.setProperty('vd-lavc-threads', '0'),
         native.setProperty('dither-depth', 'no'),
         native.setProperty('scale', 'bilinear'),
@@ -675,8 +700,9 @@ class FEPlayerController extends ChangeNotifier {
         native.setProperty('correct-downscaling', 'no'),
         native.setProperty('sigmoid-upscaling', 'no'),
         native.setProperty('interpolation', 'no'),
-        native.setProperty('opengl-pbo', 'yes'),
-        native.setProperty('framedrop', 'no'),
+        native.setProperty('deband', _debandEnabled ? 'yes' : 'no'),
+        native.setProperty('opengl-pbo', 'no'),
+        native.setProperty('framedrop', 'vo'),
         native.setProperty('volume-max', '150'),
         native.setProperty('keep-open', 'yes'),
         native.setProperty('cache', 'yes'),
