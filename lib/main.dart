@@ -40,7 +40,7 @@ Future<void> main(List<String> args) async {
 
     WindowOptions windowOptions = const WindowOptions(
       size: Size(1180, 750),
-      minimumSize: Size(700, 480),
+      minimumSize: Size(260, 220),
       center: true,
       backgroundColor: Colors.transparent,
       skipTaskbar: false,

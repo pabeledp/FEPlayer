@@ -176,14 +176,18 @@ class HomeScreen extends StatelessWidget {
                                     Row(
                                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                       children: [
-                                        const Text(
-                                          "FE Player Local Storage",
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w800,
-                                            color: Color(0xFF0F172A),
+                                        const Expanded(
+                                          child: Text(
+                                            "FE Player Local Storage",
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF0F172A),
+                                            ),
                                           ),
                                         ),
+                                        const SizedBox(width: 8),
                                         Text(
                                           "${library.formattedUsedStorage} indexed",
                                           style: const TextStyle(
@@ -399,15 +403,19 @@ class HomeScreen extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              "${library.selectedFolder} (${library.mediaItems.length})",
-              style: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w900,
-                color: Color(0xFF0F172A),
-                letterSpacing: -0.3,
+            Expanded(
+              child: Text(
+                "${library.selectedFolder} (${library.mediaItems.length})",
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w900,
+                  color: Color(0xFF0F172A),
+                  letterSpacing: -0.3,
+                ),
               ),
             ),
+            const SizedBox(width: 8),
             GestureDetector(
               onTap: onOpenDownloader,
               child: const Row(
@@ -478,12 +486,15 @@ class _SegmentedTab extends StatelessWidget {
               color: isSelected ? const Color(0xFF2563EB) : const Color(0xFF64748B),
             ),
             const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
-                color: isSelected ? const Color(0xFF0F172A) : const Color(0xFF64748B),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
+                  color: isSelected ? const Color(0xFF0F172A) : const Color(0xFF64748B),
+                ),
               ),
             ),
           ],

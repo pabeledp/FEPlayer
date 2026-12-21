@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_theme.dart';
@@ -133,7 +134,8 @@ class _TimelineScrubberState extends State<TimelineScrubber> {
 
                 // Thumb / Handle
                 Positioned(
-                  left: (progressFraction * barWidth) - (_isHovering ? 7 : 5),
+                  left: ((progressFraction * barWidth) - (_isHovering ? 7 : 5))
+                      .clamp(0.0, math.max(0.0, barWidth - 10)),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 150),
                     width: _isHovering || _isDragging ? 14 : 10,
@@ -159,7 +161,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> {
                 // Floating Dark Glass Hover Tooltip
                 if (_isHovering && totalDurationMs > 0)
                   Positioned(
-                    left: (_hoverGlobalX - 35).clamp(0.0, barWidth - 70),
+                    left: (_hoverGlobalX - 35).clamp(0.0, math.max(0.0, barWidth - 70)),
                     bottom: 18,
                     child: GlassContainer(
                       height: 26,

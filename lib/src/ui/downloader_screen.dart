@@ -490,13 +490,16 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                 children: [
                   const Icon(Icons.arrow_downward_rounded, color: Colors.white, size: 20),
                   const SizedBox(width: 8),
-                  Text(
-                    isAudio ? "Download Now (MP3 Audio)" : "Download Now (${downloader.selectedResolution?.label ?? 'Video'})",
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 0.3,
+                  Flexible(
+                    child: Text(
+                      isAudio ? "Download Now (MP3 Audio)" : "Download Now (${downloader.selectedResolution?.label ?? 'Video'})",
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.3,
+                      ),
                     ),
                   ),
                 ],
@@ -551,12 +554,15 @@ class _SegmentTab extends StatelessWidget {
               color: isSelected ? const Color(0xFF2563EB) : const Color(0xFF64748B),
             ),
             const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
-                color: isSelected ? const Color(0xFF0F172A) : const Color(0xFF64748B),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w900 : FontWeight.w700,
+                  color: isSelected ? const Color(0xFF0F172A) : const Color(0xFF64748B),
+                ),
               ),
             ),
           ],

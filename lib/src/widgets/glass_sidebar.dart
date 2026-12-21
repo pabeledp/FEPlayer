@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_theme.dart';
@@ -10,9 +11,10 @@ class GlassSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<FEPlayerController>();
+    final sidebarWidth = math.min(280.0, MediaQuery.of(context).size.width * 0.82);
 
     return GlassContainer(
-      width: 280,
+      width: sidebarWidth,
       borderRadius: const BorderRadius.horizontal(right: Radius.circular(20)),
       backgroundColor: AppTheme.glassWhite,
       borderColor: AppTheme.glassBorder,

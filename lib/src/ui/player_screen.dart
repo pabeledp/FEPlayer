@@ -68,115 +68,124 @@ class _PlayerScreenState extends State<PlayerScreen> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: Stack(
-          children: [
-            // 1. Full Screen Video Surface (with mouse wheel & context menu)
-            const Positioned.fill(
-              child: VideoViewport(),
-            ),
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final isNarrow = constraints.maxWidth < 520;
+            final hPad = isNarrow ? 8.0 : 16.0;
+            final vTopPad = isNarrow ? 6.0 : 8.0;
+            final bottomOffset = isNarrow ? 10.0 : 16.0;
 
-            // Subtle Top Scrim for Title Bar Readability
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 110,
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 220),
-                  opacity: controller.controlsVisible ? 1.0 : 0.0,
-                  child: const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0xB3000000), Colors.transparent],
+            return Stack(
+              children: [
+                // 1. Full Screen Video Surface (with mouse wheel & context menu)
+                const Positioned.fill(
+                  child: VideoViewport(),
+                ),
+
+                // Subtle Top Scrim for Title Bar Readability
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 110,
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 220),
+                      opacity: controller.controlsVisible ? 1.0 : 0.0,
+                      child: const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xB3000000), Colors.transparent],
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
 
-            // Subtle Bottom Scrim for OSC Readability
-            Positioned(
-              bottom: 0,
-              left: 0,
-              right: 0,
-              height: 160,
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 220),
-                  opacity: controller.controlsVisible ? 1.0 : 0.0,
-                  child: const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [Color(0xCC000000), Colors.transparent],
+                // Subtle Bottom Scrim for OSC Readability
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  height: 160,
+                  child: IgnorePointer(
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 220),
+                      opacity: controller.controlsVisible ? 1.0 : 0.0,
+                      child: const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.bottomCenter,
+                            end: Alignment.topCenter,
+                            colors: [Color(0xCC000000), Colors.transparent],
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
 
-            // 2. Custom Frameless Title Bar with FE Player Banner (Top - Slides & Fades out cleanly)
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: AnimatedSlide(
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeInOut,
-                offset: controller.controlsVisible ? Offset.zero : const Offset(0, -1.4),
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 220),
-                  opacity: controller.controlsVisible ? 1.0 : 0.0,
-                  child: const SafeArea(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      child: CustomTitleBar(),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-            // 3. Floating Dark Glass OSC Control Bar (Bottom - Slides & Fades out cleanly)
-            Positioned(
-              bottom: 16,
-              left: 16,
-              right: 16,
-              child: AnimatedSlide(
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeInOut,
-                offset: controller.controlsVisible ? Offset.zero : const Offset(0, 1.4),
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 220),
-                  opacity: controller.controlsVisible ? 1.0 : 0.0,
-                  child: SafeArea(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1040),
-                        child: const GlassControlsBar(),
+                // 2. Custom Frameless Title Bar with FE Player Banner (Top - Slides & Fades out cleanly)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: AnimatedSlide(
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeInOut,
+                    offset: controller.controlsVisible ? Offset.zero : const Offset(0, -1.4),
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 220),
+                      opacity: controller.controlsVisible ? 1.0 : 0.0,
+                      child: SafeArea(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vTopPad),
+                          child: const CustomTitleBar(),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
 
-            // 4. Futuristic Glass Sidebar (Playlist / Queue)
-            AnimatedPositioned(
-              duration: const Duration(milliseconds: 250),
-              curve: Curves.easeOutCubic,
-              top: 64,
-              bottom: 120,
-              left: controller.sidebarVisible ? 16 : -320,
-              child: const GlassSidebar(),
-            ),
-          ],
+                // 3. Floating Dark Glass OSC Control Bar (Bottom - Slides & Fades out cleanly)
+                Positioned(
+                  bottom: bottomOffset,
+                  left: hPad,
+                  right: hPad,
+                  child: AnimatedSlide(
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeInOut,
+                    offset: controller.controlsVisible ? Offset.zero : const Offset(0, 1.4),
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 220),
+                      opacity: controller.controlsVisible ? 1.0 : 0.0,
+                      child: SafeArea(
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1040),
+                            child: const GlassControlsBar(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // 4. Futuristic Glass Sidebar (Playlist / Queue)
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  top: isNarrow ? 56 : 64,
+                  bottom: isNarrow ? 108 : 120,
+                  left: controller.sidebarVisible ? hPad : -340,
+                  child: const GlassSidebar(),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

@@ -28,182 +28,228 @@ class CustomTitleBar extends StatelessWidget {
       formatBadge = ext;
     }
 
-    return GlassCard(
-      height: 52,
-      borderRadius: BorderRadius.circular(18),
-      borderWidth: 1.0,
-      borderColor: Colors.white.withOpacity(0.18),
-      color: const Color(0xD90B1120),
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        children: [
-          // 1. Back to Library Button (Pure White)
-          _WindowButton(
-            icon: Icons.arrow_back_rounded,
-            onTap: () => controller.closePlayer(),
-            tooltip: "Back to Library (Esc)",
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth;
+        final isCompact = w < 560;
+        final isUltraCompact = w < 390;
+        final gap = isUltraCompact ? 4.0 : (isCompact ? 6.0 : 8.0);
+
+        return GlassCard(
+          height: isUltraCompact ? 44 : (isCompact ? 48 : 52),
+          borderRadius: BorderRadius.circular(isUltraCompact ? 14 : 18),
+          borderWidth: 1.0,
+          borderColor: Colors.white.withOpacity(0.18),
+          color: const Color(0xD90B1120),
+          padding: EdgeInsets.symmetric(
+            horizontal: isUltraCompact ? 8 : (isCompact ? 10 : 14),
           ),
-          const SizedBox(width: 12),
-
-          // 2. Sidebar / Playlist toggle button
-          _WindowButton(
-            icon: controller.sidebarVisible ? Icons.menu_open_rounded : Icons.menu_rounded,
-            onTap: () => controller.toggleSidebar(),
-            tooltip: "Toggle Queue (Ctrl+L)",
-          ),
-          const SizedBox(width: 8),
-
-          // Drag Window Area on Desktop with FE Player Banner & Title
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onPanStart: (details) {
-                if (_isDesktop) {
-                  windowManager.startDragging();
-                }
-              },
-              child: Row(
-                children: [
-                  // Official FE Player Brand Banner
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.92),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Image.asset(
-                      'assets/images/fe_player_banner.png',
-                      height: 28,
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Container(
-                    width: 1,
-                    height: 16,
-                    color: Colors.white.withOpacity(0.22),
-                  ),
-                  const SizedBox(width: 10),
-                  // Title & Resolution Tag
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            controller.fileName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            gradient: AppTheme.accentGradient,
-                            borderRadius: BorderRadius.circular(6),
-                            boxShadow: AppTheme.cyanGlow,
-                          ),
-                          child: Text(
-                            formatBadge,
-                            style: const TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(width: 10),
-
-                  // 3. Dynamic Ambient Audio Waveform Visualizer
-                  _AudioVisualizerBar(isPlaying: controller.isPlaying),
-                ],
+          child: Row(
+            children: [
+              // 1. Back to Library Button
+              _WindowButton(
+                icon: Icons.arrow_back_rounded,
+                compact: isUltraCompact,
+                onTap: () => controller.closePlayer(),
+                tooltip: "Back to Library (Esc)",
               ),
-            ),
-          ),
+              SizedBox(width: isUltraCompact ? 4 : (isCompact ? 6 : 12)),
 
-          const SizedBox(width: 10),
+              // 2. Sidebar / Playlist toggle button
+              _WindowButton(
+                icon: controller.sidebarVisible ? Icons.menu_open_rounded : Icons.menu_rounded,
+                compact: isUltraCompact,
+                onTap: () => controller.toggleSidebar(),
+                tooltip: "Toggle Queue (Ctrl+L)",
+              ),
+              SizedBox(width: gap),
 
-          // 4. Loop Playback Toggle Button
-          _WindowButton(
-            icon: controller.loopMode == PlayerLoopMode.one
-                ? Icons.repeat_one_rounded
-                : Icons.repeat_rounded,
-            isActive: controller.loopMode != PlayerLoopMode.off,
-            onTap: () {
-              controller.toggleLoopMode();
-              String modeText = "Loop Off";
-              if (controller.loopMode == PlayerLoopMode.one) {
-                modeText = "Loop Current Track (1)";
-              } else if (controller.loopMode == PlayerLoopMode.all) {
-                modeText = "Loop All";
-              }
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  duration: const Duration(seconds: 2),
-                  backgroundColor: const Color(0xFF0F172A),
-                  content: Text(
-                    "Repeat Mode: $modeText",
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+              // Drag Window Area on Desktop with FE Player Banner & Title
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onPanStart: (details) {
+                    if (_isDesktop) {
+                      windowManager.startDragging();
+                    }
+                  },
+                  child: Row(
+                    children: [
+                      if (w >= 540) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.92),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Image.asset(
+                            'assets/images/fe_player_banner.png',
+                            height: 28,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Container(
+                          width: 1,
+                          height: 16,
+                          color: Colors.white.withOpacity(0.22),
+                        ),
+                        const SizedBox(width: 10),
+                      ] else if (w >= 340) ...[
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.92),
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          child: Image.asset(
+                            'assets/icons/app_logo.png',
+                            height: 18,
+                            width: 18,
+                            fit: BoxFit.contain,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+
+                      // Title & Resolution Tag
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                controller.fileName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: isUltraCompact ? 12 : 13,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ),
+                            if (w >= 430) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  gradient: AppTheme.accentGradient,
+                                  borderRadius: BorderRadius.circular(6),
+                                  boxShadow: AppTheme.cyanGlow,
+                                ),
+                                child: Text(
+                                  formatBadge,
+                                  style: const TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+
+                      // 3. Dynamic Ambient Audio Waveform Visualizer (wide layout only)
+                      if (w >= 600) ...[
+                        const SizedBox(width: 10),
+                        _AudioVisualizerBar(isPlaying: controller.isPlaying),
+                      ],
+                    ],
                   ),
                 ),
-              );
-            },
-            tooltip: "Loop Playback",
-          ),
-          const SizedBox(width: 6),
+              ),
 
-          // 5. Sleep Timer Quick Action Button
-          _WindowButton(
-            icon: Icons.bedtime_rounded,
-            isActive: controller.sleepTimerOption != SleepTimerOption.off,
-            badge: controller.sleepTimerRemaining != null
-                ? "${(controller.sleepTimerRemaining!.inSeconds / 60).ceil()}m"
-                : null,
-            onTap: () => _showSleepTimerDialog(context, controller),
-            tooltip: "Sleep Timer",
-          ),
+              SizedBox(width: gap),
 
-          // 6. Windows & Linux Caption Controls ONLY (Hidden on macOS/Mobile)
-          if (_isWindowsOrLinux) ...[
-            const SizedBox(width: 8),
-            Container(width: 1, height: 16, color: Colors.white.withOpacity(0.25)),
-            const SizedBox(width: 8),
-            _WindowButton(
-              icon: Icons.remove,
-              onTap: () => windowManager.minimize(),
-              tooltip: "Minimize",
-            ),
-            const SizedBox(width: 6),
-            _WindowButton(
-              icon: Icons.crop_square_rounded,
-              onTap: () async {
-                if (await windowManager.isMaximized()) {
-                  windowManager.unmaximize();
-                } else {
-                  windowManager.maximize();
-                }
-              },
-              tooltip: "Maximize / Restore",
-            ),
-            const SizedBox(width: 6),
-            _WindowButton(
-              icon: Icons.close_rounded,
-              onTap: () => windowManager.close(),
-              isClose: true,
-              tooltip: "Close",
-            ),
-          ],
-        ],
+              // 4 & 5. Loop Playback & Sleep Timer (inline on normal width, overflow menu on ultra-narrow)
+              if (!isUltraCompact) ...[
+                _WindowButton(
+                  icon: controller.loopMode == PlayerLoopMode.one
+                      ? Icons.repeat_one_rounded
+                      : Icons.repeat_rounded,
+                  isActive: controller.loopMode != PlayerLoopMode.off,
+                  compact: isCompact,
+                  onTap: () => _toggleLoopWithFeedback(context, controller),
+                  tooltip: "Loop Playback",
+                ),
+                SizedBox(width: isCompact ? 4 : 6),
+                _WindowButton(
+                  icon: Icons.bedtime_rounded,
+                  isActive: controller.sleepTimerOption != SleepTimerOption.off,
+                  compact: isCompact,
+                  badge: controller.sleepTimerRemaining != null
+                      ? "${(controller.sleepTimerRemaining!.inSeconds / 60).ceil()}m"
+                      : null,
+                  onTap: () => _showSleepTimerDialog(context, controller),
+                  tooltip: "Sleep Timer",
+                ),
+              ] else ...[
+                _TitleMoreMenu(
+                  controller: controller,
+                  onToggleLoop: () => _toggleLoopWithFeedback(context, controller),
+                  onOpenSleepTimer: () => _showSleepTimerDialog(context, controller),
+                ),
+              ],
+
+              // 6. Windows & Linux Caption Controls ONLY (Hidden on macOS/Mobile)
+              if (_isWindowsOrLinux) ...[
+                SizedBox(width: gap),
+                Container(width: 1, height: 16, color: Colors.white.withOpacity(0.25)),
+                SizedBox(width: gap),
+                _WindowButton(
+                  icon: Icons.remove,
+                  compact: isUltraCompact,
+                  onTap: () => windowManager.minimize(),
+                  tooltip: "Minimize",
+                ),
+                SizedBox(width: isUltraCompact ? 3 : 6),
+                _WindowButton(
+                  icon: Icons.crop_square_rounded,
+                  compact: isUltraCompact,
+                  onTap: () async {
+                    if (await windowManager.isMaximized()) {
+                      windowManager.unmaximize();
+                    } else {
+                      windowManager.maximize();
+                    }
+                  },
+                  tooltip: "Maximize / Restore",
+                ),
+                SizedBox(width: isUltraCompact ? 3 : 6),
+                _WindowButton(
+                  icon: Icons.close_rounded,
+                  compact: isUltraCompact,
+                  onTap: () => windowManager.close(),
+                  isClose: true,
+                  tooltip: "Close",
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _toggleLoopWithFeedback(BuildContext context, FEPlayerController controller) {
+    controller.toggleLoopMode();
+    String modeText = "Loop Off";
+    if (controller.loopMode == PlayerLoopMode.one) {
+      modeText = "Loop Current Track (1)";
+    } else if (controller.loopMode == PlayerLoopMode.all) {
+      modeText = "Loop All";
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 2),
+        backgroundColor: const Color(0xFF0F172A),
+        content: Text(
+          "Repeat Mode: $modeText",
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
       ),
     );
   }
@@ -438,11 +484,110 @@ class _TimerPill extends StatelessWidget {
   }
 }
 
+class _TitleMoreMenu extends StatelessWidget {
+  final FEPlayerController controller;
+  final VoidCallback onToggleLoop;
+  final VoidCallback onOpenSleepTimer;
+
+  const _TitleMoreMenu({
+    required this.controller,
+    required this.onToggleLoop,
+    required this.onOpenSleepTimer,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasActive = controller.loopMode != PlayerLoopMode.off ||
+        controller.sleepTimerOption != SleepTimerOption.off;
+    final loopLabel = controller.loopMode == PlayerLoopMode.one
+        ? 'Loop: Single (1)'
+        : (controller.loopMode == PlayerLoopMode.all ? 'Loop: All' : 'Loop: Off');
+    final sleepLabel = controller.sleepTimerRemaining != null
+        ? 'Sleep Timer (${(controller.sleepTimerRemaining!.inSeconds / 60).ceil()}m)'
+        : 'Sleep Timer';
+
+    return PopupMenuButton<String>(
+      tooltip: "Playback Options",
+      color: const Color(0xF20B1120),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: Colors.white.withOpacity(0.16)),
+      ),
+      onSelected: (val) {
+        if (val == 'loop') {
+          onToggleLoop();
+        } else if (val == 'sleep') {
+          onOpenSleepTimer();
+        }
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: 'loop',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(
+                controller.loopMode == PlayerLoopMode.one
+                    ? Icons.repeat_one_rounded
+                    : Icons.repeat_rounded,
+                size: 16,
+                color: controller.loopMode != PlayerLoopMode.off
+                    ? AppTheme.neonCyan
+                    : Colors.white70,
+              ),
+              const SizedBox(width: 10),
+              Text(loopLabel, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'sleep',
+          height: 36,
+          child: Row(
+            children: [
+              Icon(
+                Icons.bedtime_rounded,
+                size: 16,
+                color: controller.sleepTimerOption != SleepTimerOption.off
+                    ? AppTheme.neonCyan
+                    : Colors.white70,
+              ),
+              const SizedBox(width: 10),
+              Text(sleepLabel, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
+            ],
+          ),
+        ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+        decoration: BoxDecoration(
+          color: hasActive
+              ? const Color(0xFF00F2FE).withOpacity(0.25)
+              : Colors.white.withOpacity(0.08),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: hasActive
+                ? const Color(0xFF00F2FE)
+                : Colors.white.withOpacity(0.18),
+            width: 1.0,
+          ),
+        ),
+        child: Icon(
+          Icons.more_horiz_rounded,
+          size: 15,
+          color: hasActive ? const Color(0xFF00F2FE) : Colors.white,
+        ),
+      ),
+    );
+  }
+}
+
 class _WindowButton extends StatefulWidget {
   final IconData icon;
   final VoidCallback onTap;
   final bool isClose;
   final bool isActive;
+  final bool compact;
   final String? badge;
   final String tooltip;
 
@@ -451,6 +596,7 @@ class _WindowButton extends StatefulWidget {
     required this.onTap,
     this.isClose = false,
     this.isActive = false,
+    this.compact = false,
     this.badge,
     required this.tooltip,
   });
@@ -473,7 +619,10 @@ class _WindowButtonState extends State<_WindowButton> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.compact ? 4 : 6,
+              vertical: widget.compact ? 3 : 4,
+            ),
             decoration: BoxDecoration(
               color: widget.isActive
                   ? const Color(0xFF00F2FE).withOpacity(0.25)
@@ -482,7 +631,7 @@ class _WindowButtonState extends State<_WindowButton> {
                           ? Colors.red.withOpacity(0.85)
                           : Colors.white.withOpacity(0.2))
                       : Colors.white.withOpacity(0.08)),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(widget.compact ? 8 : 10),
               border: Border.all(
                 color: widget.isActive
                     ? const Color(0xFF00F2FE)
@@ -500,7 +649,7 @@ class _WindowButtonState extends State<_WindowButton> {
               children: [
                 Icon(
                   widget.icon,
-                  size: 17,
+                  size: widget.compact ? 15 : 17,
                   color: widget.isActive
                       ? const Color(0xFF00F2FE)
                       : Colors.white,

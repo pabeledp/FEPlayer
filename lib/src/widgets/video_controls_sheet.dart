@@ -20,8 +20,10 @@ class VideoControlsSheet extends StatelessWidget {
     final c = context.watch<FEPlayerController>();
 
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(22),
           child: BackdropFilter(
@@ -192,26 +194,49 @@ class VideoControlsSheet extends StatelessWidget {
                             // 3. Audio / Subtitle Sync
                             const _SectionHeader(title: "SYNC & LOOP"),
                             const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _StepperBox(
-                                    label: "Sub Delay",
-                                    valueText: "${c.subDelay >= 0 ? '+' : ''}${c.subDelay.toStringAsFixed(1)}s",
-                                    onMinus: () => c.adjustSubDelay(-0.1),
-                                    onPlus: () => c.adjustSubDelay(0.1),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _StepperBox(
-                                    label: "Audio Delay",
-                                    valueText: "${c.audioDelay >= 0 ? '+' : ''}${c.audioDelay.toStringAsFixed(1)}s",
-                                    onMinus: () => c.adjustAudioDelay(-0.1),
-                                    onPlus: () => c.adjustAudioDelay(0.1),
-                                  ),
-                                ),
-                              ],
+                            LayoutBuilder(
+                              builder: (context, constraints) {
+                                if (constraints.maxWidth < 300) {
+                                  return Column(
+                                    children: [
+                                      _StepperBox(
+                                        label: "Sub Delay",
+                                        valueText: "${c.subDelay >= 0 ? '+' : ''}${c.subDelay.toStringAsFixed(1)}s",
+                                        onMinus: () => c.adjustSubDelay(-0.1),
+                                        onPlus: () => c.adjustSubDelay(0.1),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      _StepperBox(
+                                        label: "Audio Delay",
+                                        valueText: "${c.audioDelay >= 0 ? '+' : ''}${c.audioDelay.toStringAsFixed(1)}s",
+                                        onMinus: () => c.adjustAudioDelay(-0.1),
+                                        onPlus: () => c.adjustAudioDelay(0.1),
+                                      ),
+                                    ],
+                                  );
+                                }
+                                return Row(
+                                  children: [
+                                    Expanded(
+                                      child: _StepperBox(
+                                        label: "Sub Delay",
+                                        valueText: "${c.subDelay >= 0 ? '+' : ''}${c.subDelay.toStringAsFixed(1)}s",
+                                        onMinus: () => c.adjustSubDelay(-0.1),
+                                        onPlus: () => c.adjustSubDelay(0.1),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: _StepperBox(
+                                        label: "Audio Delay",
+                                        valueText: "${c.audioDelay >= 0 ? '+' : ''}${c.audioDelay.toStringAsFixed(1)}s",
+                                        onMinus: () => c.adjustAudioDelay(-0.1),
+                                        onPlus: () => c.adjustAudioDelay(0.1),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                             const SizedBox(height: 10),
                             Wrap(
@@ -286,6 +311,7 @@ class VideoControlsSheet extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -355,49 +381,55 @@ class _SliderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: Colors.white70),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 76,
-            child: Text(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-          ),
-          Expanded(
-            child: SliderTheme(
-              data: SliderThemeData(
-                trackHeight: 3.5,
-                activeTrackColor: AppTheme.neonCyan,
-                inactiveTrackColor: Colors.white.withOpacity(0.14),
-                thumbColor: Colors.white,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 290;
+          return Row(
+            children: [
+              Icon(icon, size: 16, color: Colors.white70),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: narrow ? 58 : 74,
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                ),
               ),
-              child: Slider(
-                value: value.clamp(min, max),
-                min: min,
-                max: max,
-                onChanged: onChanged,
+              Expanded(
+                child: SliderTheme(
+                  data: SliderThemeData(
+                    trackHeight: 3.5,
+                    activeTrackColor: AppTheme.neonCyan,
+                    inactiveTrackColor: Colors.white.withOpacity(0.14),
+                    thumbColor: Colors.white,
+                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                    overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                  ),
+                  child: Slider(
+                    value: value.clamp(min, max),
+                    min: min,
+                    max: max,
+                    onChanged: onChanged,
+                  ),
+                ),
               ),
-            ),
-          ),
-          SizedBox(
-            width: 44,
-            child: Text(
-              valueLabel,
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                color: AppTheme.neonCyan,
-                fontSize: 11,
-                fontFamily: 'monospace',
-                fontWeight: FontWeight.w700,
+              SizedBox(
+                width: narrow ? 36 : 44,
+                child: Text(
+                  valueLabel,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    color: AppTheme.neonCyan,
+                    fontSize: 11,
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

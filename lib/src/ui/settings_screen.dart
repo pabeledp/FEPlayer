@@ -214,7 +214,8 @@ class SettingsScreen extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text("FE Hardware Video Engine (60fps Ultra Low Latency)", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A))),
+                    Expanded(child: Text("FE Hardware Video Engine (60fps Ultra Low Latency)", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)))),
+                    SizedBox(width: 8),
                     Text("Active", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.green)),
                   ],
                 ),
@@ -222,7 +223,8 @@ class SettingsScreen extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text("Dual Audio Track Passthrough", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A))),
+                    Expanded(child: Text("Dual Audio Track Passthrough", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)))),
+                    SizedBox(width: 8),
                     Text("Enabled", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF2563EB))),
                   ],
                 ),
@@ -323,12 +325,16 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
           ),
-          Text(
-            desc,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: Color(0xFF475569),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              desc,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF475569),
+              ),
             ),
           ),
         ],

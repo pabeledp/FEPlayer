@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -251,6 +252,18 @@ class FEPlayerController extends ChangeNotifier {
   Duration _dragSeekTarget = Duration.zero;
   Duration get dragSeekTarget => _dragSeekTarget;
 
+  // Desktop Auto-Fit Window Sizing State
+  Rect? _prePlayerBounds;
+  bool _hasAutoResizedForPlayer = false;
+  int _mediaLoadGeneration = 0;
+  bool _awaitingAutoFit = false;
+  double? _lastFittedAspect;
+  int _lastFittedGeneration = -1;
+  DateTime? _mediaOpenedAt;
+  VoidCallback? _videoRectListener;
+  StreamSubscription<VideoParams>? _videoParamsSub;
+  Future<void> _windowResizeQueue = Future.value();
+
   FEPlayerController({this.audioHandler}) {
     _initPlayer();
     _initBrightnessAndVolume();
@@ -347,6 +360,206 @@ class FEPlayerController extends ChangeNotifier {
         playNext();
       }
     });
+
+    // Listen to native video output dimensions to auto-fit desktop window
+    _videoRectListener = () {
+      final rect = videoController.rect.value;
+      if (rect != null && rect.width > 0 && rect.height > 0) {
+        _onVideoDimensionsAvailable(rect.width, rect.height);
+      }
+    };
+    videoController.rect.addListener(_videoRectListener!);
+
+    _videoParamsSub = player.stream.videoParams.listen((params) {
+      // Prefer videoController.rect when available as it already includes SAR & rotation.
+      final rect = videoController.rect.value;
+      if (rect != null && rect.width > 0 && rect.height > 0) {
+        _onVideoDimensionsAvailable(rect.width, rect.height);
+        return;
+      }
+      final w = (params.dw != null && params.dw! > 0)
+          ? params.dw!.toDouble()
+          : (params.w ?? 0).toDouble();
+      final h = (params.dh != null && params.dh! > 0)
+          ? params.dh!.toDouble()
+          : (params.h ?? 0).toDouble();
+      if (w > 0 && h > 0) {
+        final rot = (params.rotate ?? 0) % 360;
+        final isRotated = rot == 90 || rot == 270;
+        final aspect = (params.aspect != null && params.aspect! > 0)
+            ? (isRotated ? 1.0 / params.aspect! : params.aspect!)
+            : (isRotated ? h / w : w / h);
+        _onVideoAspectAvailable(aspect);
+      }
+    });
+  }
+
+  void _onVideoDimensionsAvailable(double width, double height) {
+    if (width <= 0 || height <= 0) return;
+    _onVideoAspectAvailable(width / height);
+  }
+
+  void _onVideoAspectAvailable(double aspect) {
+    if (!_isDesktop || !_isPlayerActive || _isFullscreen) return;
+    if (aspect <= 0 || !aspect.isFinite) return;
+
+    // Respect explicit aspect-ratio override if set by user.
+    final effectiveAspect = _overrideAspectRatio() ?? aspect;
+    final gen = _mediaLoadGeneration;
+    final withinInitialWindow = _mediaOpenedAt != null &&
+        DateTime.now().difference(_mediaOpenedAt!).inMilliseconds <= 1500;
+    final aspectChangedSignificantly = _lastFittedAspect == null ||
+        (effectiveAspect - _lastFittedAspect!).abs() > 0.02;
+
+    if (_awaitingAutoFit ||
+        (withinInitialWindow &&
+            _lastFittedGeneration == gen &&
+            aspectChangedSignificantly)) {
+      _enqueueWindowResize(() => _autoFitWindowToAspect(effectiveAspect, gen));
+    }
+  }
+
+  double? _overrideAspectRatio() {
+    if (_aspectRatioIndex <= 0 || _aspectRatioIndex >= _aspectRatios.length) {
+      return null;
+    }
+    final raw = _aspectRatios[_aspectRatioIndex];
+    final parts = raw.split(':');
+    if (parts.length == 2) {
+      final num? w = double.tryParse(parts[0]);
+      final num? h = double.tryParse(parts[1]);
+      if (w != null && h != null && h > 0) {
+        return w / h;
+      }
+    }
+    return null;
+  }
+
+  void _enqueueWindowResize(Future<void> Function() task) {
+    _windowResizeQueue = _windowResizeQueue.then((_) => task()).catchError((Object e) {
+      debugPrint('Window resize warning: $e');
+    });
+  }
+
+  Future<void> _autoFitWindowToAspect(double aspect, int generation) async {
+    if (!_isDesktop || !_isPlayerActive || _isFullscreen) return;
+    if (generation != _mediaLoadGeneration) return;
+    if (aspect <= 0 || !aspect.isFinite) return;
+
+    try {
+      if (await windowManager.isMaximized() || await windowManager.isFullScreen()) {
+        return;
+      }
+      if (generation != _mediaLoadGeneration || !_isPlayerActive || _isFullscreen) {
+        return;
+      }
+
+      final bounds = await windowManager.getBounds();
+      final views = WidgetsBinding.instance.platformDispatcher.views;
+      double screenW = 1440.0;
+      double screenH = 900.0;
+      if (views.isNotEmpty) {
+        final display = views.first.display;
+        final dpr = display.devicePixelRatio > 0 ? display.devicePixelRatio : 1.0;
+        screenW = display.size.width / dpr;
+        screenH = display.size.height / dpr;
+      }
+
+      final maxW = math.max(400.0, screenW * 0.90);
+      final maxH = math.max(320.0, screenH * 0.86);
+      const minW = 260.0;
+      const minH = 220.0;
+
+      double targetW;
+      double targetH;
+
+      if (aspect < 1.0) {
+        // Portrait video: keep comfortable height and shrink width tightly to match video
+        final preferredMinH = math.min(480.0, maxH);
+        targetH = bounds.height.clamp(preferredMinH, maxH);
+        targetW = targetH * aspect;
+        if (targetW < minW) {
+          targetW = minW;
+          targetH = (targetW / aspect).clamp(minH, maxH);
+        }
+        if (targetW > maxW) {
+          targetW = maxW;
+          targetH = (targetW / aspect).clamp(minH, maxH);
+        }
+      } else if (bounds.width < 600.0) {
+        // Transitioning from narrow portrait window to landscape/square video
+        final preferredMinH = math.min(420.0, maxH);
+        targetH = bounds.height.clamp(preferredMinH, maxH);
+        targetW = targetH * aspect;
+        if (targetW > maxW) {
+          targetW = maxW;
+          targetH = (targetW / aspect).clamp(minH, maxH);
+        }
+      } else {
+        // Landscape or square video: preserve current width and fit height cleanly
+        final preferredMinW = math.min(560.0, maxW);
+        targetW = bounds.width.clamp(preferredMinW, maxW);
+        targetH = targetW / aspect;
+        if (targetH > maxH) {
+          targetH = maxH;
+          targetW = (targetH * aspect).clamp(minW, maxW);
+        } else if (targetH < minH) {
+          targetH = minH;
+          targetW = (targetH * aspect).clamp(minW, maxW);
+        }
+      }
+
+      targetW = targetW.roundToDouble();
+      targetH = targetH.roundToDouble();
+
+      _awaitingAutoFit = false;
+      _lastFittedAspect = aspect;
+      _lastFittedGeneration = generation;
+
+      if ((bounds.width - targetW).abs() < 2.0 &&
+          (bounds.height - targetH).abs() < 2.0) {
+        return;
+      }
+
+      final centerX = bounds.left + bounds.width / 2.0;
+      final centerY = bounds.top + bounds.height / 2.0;
+      final maxLeft = math.max(0.0, screenW - targetW);
+      final maxTop = math.max(0.0, screenH - targetH);
+      final newLeft = (centerX - targetW / 2.0).clamp(0.0, maxLeft);
+      final newTop = (centerY - targetH / 2.0).clamp(0.0, maxTop);
+
+      await windowManager.setBounds(
+        Rect.fromLTWH(newLeft, newTop, targetW, targetH),
+      );
+      _hasAutoResizedForPlayer = true;
+    } catch (e) {
+      debugPrint('Auto-fit window error: $e');
+    }
+  }
+
+  Future<void> _capturePrePlayerBoundsIfNeeded() async {
+    if (!_isDesktop || _prePlayerBounds != null) return;
+    try {
+      if (!await windowManager.isMaximized() && !await windowManager.isFullScreen()) {
+        _prePlayerBounds = await windowManager.getBounds();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _restorePrePlayerBounds() async {
+    final saved = _prePlayerBounds;
+    _prePlayerBounds = null;
+    final shouldRestore = _hasAutoResizedForPlayer;
+    _hasAutoResizedForPlayer = false;
+    if (!_isDesktop || !shouldRestore || saved == null) return;
+    try {
+      if (await windowManager.isMaximized() || await windowManager.isFullScreen()) {
+        return;
+      }
+      await windowManager.setBounds(saved);
+    } catch (e) {
+      debugPrint('Restore pre-player bounds warning: $e');
+    }
   }
 
   Future<void> _configureVideoEngine() async {
@@ -451,6 +664,9 @@ class FEPlayerController extends ChangeNotifier {
   }
 
   void openPlayer() {
+    if (!_isPlayerActive) {
+      _enqueueWindowResize(_capturePrePlayerBoundsIfNeeded);
+    }
     _isPlayerActive = true;
     _controlsVisible = true;
     _startHideControlsTimer();
@@ -459,8 +675,17 @@ class FEPlayerController extends ChangeNotifier {
 
   void closePlayer() {
     player.pause();
+    _awaitingAutoFit = false;
+    _mediaLoadGeneration++;
     _isPlayerActive = false;
+    if (_isFullscreen) {
+      _isFullscreen = false;
+      if (_isDesktop) {
+        windowManager.setFullScreen(false);
+      }
+    }
     _restoreOrientationAndBars();
+    _enqueueWindowResize(_restorePrePlayerBounds);
     notifyListeners();
   }
 
@@ -880,6 +1105,11 @@ class FEPlayerController extends ChangeNotifier {
   Future<void> rotateVideo90() async {
     _videoRotate = (_videoRotate + 90) % 360;
     await _setEngineProperty('video-rotate', _videoRotate.toString());
+    if (_isDesktop && _isPlayerActive && !_isFullscreen) {
+      _awaitingAutoFit = true;
+      _lastFittedAspect = null;
+      _mediaOpenedAt = DateTime.now();
+    }
     showOsd('Rotate: $_videoRotate°', icon: Icons.rotate_right_rounded);
   }
 
@@ -894,12 +1124,31 @@ class FEPlayerController extends ChangeNotifier {
     await _setEngineProperty('video-pan-y', '0');
     await _setEngineProperty('video-rotate', '0');
     await _setEngineProperty('video-aspect-override', 'no');
+    if (_isDesktop && _isPlayerActive && !_isFullscreen) {
+      _awaitingAutoFit = true;
+      _lastFittedAspect = null;
+      _mediaOpenedAt = DateTime.now();
+    }
     showOsd('Video Geometry Reset', icon: Icons.fit_screen_rounded);
   }
 
   Future<void> cycleAspectRatio() async {
     _aspectRatioIndex = (_aspectRatioIndex + 1) % _aspectRatios.length;
     await _setEngineProperty('video-aspect-override', _aspectRatios[_aspectRatioIndex]);
+    if (_isDesktop && _isPlayerActive && !_isFullscreen) {
+      final override = _overrideAspectRatio();
+      if (override != null) {
+        final gen = _mediaLoadGeneration;
+        _awaitingAutoFit = true;
+        _enqueueWindowResize(() => _autoFitWindowToAspect(override, gen));
+      } else {
+        final rect = videoController.rect.value;
+        if (rect != null && rect.width > 0 && rect.height > 0) {
+          _awaitingAutoFit = true;
+          _onVideoDimensionsAvailable(rect.width, rect.height);
+        }
+      }
+    }
     showOsd('Aspect Ratio: $aspectRatioLabel', icon: Icons.aspect_ratio_rounded);
   }
 
@@ -1230,15 +1479,26 @@ class FEPlayerController extends ChangeNotifier {
 
   // Load URL or File Path
   Future<void> loadMedia(String pathOrUrl, {String? name}) async {
+    if (_isDesktop && !_isPlayerActive) {
+      _enqueueWindowResize(_capturePrePlayerBoundsIfNeeded);
+    }
     _fileName = name ?? pathOrUrl.split('/').last.split('\\').last;
     _abLoopA = null;
     _abLoopB = null;
+    _mediaLoadGeneration++;
+    _awaitingAutoFit = true;
+    _lastFittedAspect = null;
+    _mediaOpenedAt = DateTime.now();
     _isPlayerActive = true;
     _controlsVisible = true;
     _startHideControlsTimer();
     notifyListeners();
     await player.open(Media(pathOrUrl));
     await player.play();
+    final rect = videoController.rect.value;
+    if (rect != null && rect.width > 0 && rect.height > 0) {
+      _onVideoDimensionsAvailable(rect.width, rect.height);
+    }
     _syncAudioServiceNotification();
     notifyListeners();
   }
@@ -1483,6 +1743,10 @@ class FEPlayerController extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_videoRectListener != null) {
+      videoController.rect.removeListener(_videoRectListener!);
+    }
+    _videoParamsSub?.cancel();
     _hideControlsTimer?.cancel();
     _overlayTimer?.cancel();
     _volumeHudTimer?.cancel();
