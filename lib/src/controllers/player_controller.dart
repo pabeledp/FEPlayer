@@ -264,6 +264,18 @@ class FEPlayerController extends ChangeNotifier {
   VoidCallback? _videoRectListener;
   StreamSubscription<VideoParams>? _videoParamsSub;
   Future<void> _windowResizeQueue = Future.value();
+  Completer<void>? _initialAutoFitCompleter;
+
+  /// Waits briefly for the initial video window auto-fit to finish on cold launch.
+  Future<void> waitForInitialAutoFit({
+    Duration timeout = const Duration(milliseconds: 600),
+  }) async {
+    if (_hasAutoResizedForPlayer) return;
+    _initialAutoFitCompleter ??= Completer<void>();
+    try {
+      await _initialAutoFitCompleter!.future.timeout(timeout);
+    } catch (_) {}
+  }
 
   FEPlayerController({this.audioHandler}) {
     _initPlayer();
@@ -533,6 +545,9 @@ class FEPlayerController extends ChangeNotifier {
 
       if ((bounds.width - targetW).abs() < 2.0 &&
           (bounds.height - targetH).abs() < 2.0) {
+        if (_initialAutoFitCompleter != null && !_initialAutoFitCompleter!.isCompleted) {
+          _initialAutoFitCompleter!.complete();
+        }
         return;
       }
 
@@ -543,8 +558,14 @@ class FEPlayerController extends ChangeNotifier {
         Rect.fromLTWH(newLeft, newTop, targetW, targetH),
       );
       _hasAutoResizedForPlayer = true;
+      if (_initialAutoFitCompleter != null && !_initialAutoFitCompleter!.isCompleted) {
+        _initialAutoFitCompleter!.complete();
+      }
     } catch (e) {
       debugPrint('Auto-fit window error: $e');
+      if (_initialAutoFitCompleter != null && !_initialAutoFitCompleter!.isCompleted) {
+        _initialAutoFitCompleter!.complete();
+      }
     }
   }
 
@@ -578,26 +599,32 @@ class FEPlayerController extends ChangeNotifier {
     if (native == null) return;
 
     try {
-      await native.setProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no');
-      await native.setProperty('volume-max', '150');
-      await native.setProperty('keep-open', 'yes');
-      await native.setProperty('cache', 'yes');
-      await native.setProperty('demuxer-max-bytes', '128MiB');
-      await native.setProperty('demuxer-max-back-bytes', '64MiB');
-      await native.setProperty('sub-auto', 'fuzzy');
-      await native.setProperty('audio-pitch-correction', 'yes');
-      await native.setProperty('osd-level', '0');
-      await native.setProperty('screenshot-format', 'png');
+      await Future.wait([
+        native.setProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no'),
+        native.setProperty('volume-max', '150'),
+        native.setProperty('keep-open', 'yes'),
+        native.setProperty('cache', 'yes'),
+        native.setProperty('demuxer-max-bytes', '128MiB'),
+        native.setProperty('demuxer-max-back-bytes', '64MiB'),
+        native.setProperty('sub-auto', 'fuzzy'),
+        native.setProperty('audio-pitch-correction', 'yes'),
+        native.setProperty('osd-level', '0'),
+        native.setProperty('screenshot-format', 'png'),
+      ]);
 
-      // Default screenshot directory -> Documents/FEPlayer_Media/Screenshots
-      try {
-        final docs = await getApplicationDocumentsDirectory();
-        final shotDir = Directory('${docs.path}${Platform.pathSeparator}FEPlayer_Media${Platform.pathSeparator}Screenshots');
-        if (!await shotDir.exists()) {
-          await shotDir.create(recursive: true);
-        }
-        await native.setProperty('screenshot-directory', shotDir.path);
-      } catch (_) {}
+      // Configure screenshot directory asynchronously without delaying startup
+      unawaited(() async {
+        try {
+          final docs = await getApplicationDocumentsDirectory();
+          final shotDir = Directory(
+            '${docs.path}${Platform.pathSeparator}FEPlayer_Media${Platform.pathSeparator}Screenshots',
+          );
+          if (!await shotDir.exists()) {
+            await shotDir.create(recursive: true);
+          }
+          await native.setProperty('screenshot-directory', shotDir.path);
+        } catch (_) {}
+      }());
     } catch (e) {
       debugPrint('Video engine configuration warning: $e');
     }

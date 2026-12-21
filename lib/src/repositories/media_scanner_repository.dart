@@ -36,7 +36,7 @@ class MediaScannerRepository {
       final jsonStr = prefs.getString(_cacheKey);
       if (jsonStr != null && jsonStr.isNotEmpty) {
         final List<dynamic> decoded = jsonDecode(jsonStr);
-        return decoded.map((item) => LocalMediaFile(
+        final items = decoded.map((item) => LocalMediaFile(
           id: item['id'] as String,
           title: item['title'] as String,
           path: item['path'] as String,
@@ -45,12 +45,16 @@ class MediaScannerRepository {
           modifiedDate: DateTime.tryParse(item['modifiedDate'] as String? ?? '') ?? DateTime.now(),
           folder: item['folder'] as String? ?? 'Media',
           isVideo: item['isVideo'] as bool? ?? true,
-        )).where((file) {
-          if (!kIsWeb) {
-            return File(file.path).existsSync();
+        )).toList();
+
+        if (kIsWeb) return items;
+        final existing = <LocalMediaFile>[];
+        for (final file in items) {
+          if (await File(file.path).exists()) {
+            existing.add(file);
           }
-          return true;
-        }).toList();
+        }
+        return existing;
       }
     } catch (e) {
       debugPrint("Error reading cached media: $e");
@@ -148,8 +152,7 @@ class MediaScannerRepository {
       for (final dir in targetDirs) {
         final folderName = dir.path.split(Platform.pathSeparator).last;
         try {
-          final entities = dir.listSync(recursive: false);
-          for (final entity in entities) {
+          await for (final entity in dir.list(recursive: false, followLinks: false)) {
             if (entity is File) {
               final pathLower = entity.path.toLowerCase();
               final isVideo = videoExtensions.any((ext) => pathLower.endsWith(ext));

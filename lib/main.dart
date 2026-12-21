@@ -20,37 +20,41 @@ Future<void> main(List<String> args) async {
   // Initialize FE Player hardware video engine
   MediaKit.ensureInitialized();
 
-  // Desktop Window Configuration & Acrylic Glass
+  final String? initialMediaPath =
+      (args.isNotEmpty && File(args.first).existsSync()) ? args.first : null;
+
+  // Desktop Window Configuration
   if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
     await Window.initialize();
     await windowManager.ensureInitialized();
 
     if (Platform.isWindows) {
       await Window.setEffect(
-        effect: WindowEffect.acrylic,
-        color: const Color(0x33F8FAFC),
-        dark: false,
+        effect: initialMediaPath != null
+            ? WindowEffect.solid
+            : WindowEffect.acrylic,
+        color: initialMediaPath != null
+            ? Colors.black
+            : const Color(0x33F8FAFC),
+        dark: initialMediaPath != null,
       );
     } else if (Platform.isMacOS) {
       await Window.setEffect(
         effect: WindowEffect.hudWindow,
-        dark: false,
+        dark: initialMediaPath != null,
       );
     }
 
-    WindowOptions windowOptions = const WindowOptions(
+    const WindowOptions windowOptions = WindowOptions(
       size: Size(1180, 750),
       minimumSize: Size(260, 220),
       center: true,
-      backgroundColor: Colors.transparent,
+      backgroundColor: Colors.black,
       skipTaskbar: false,
       titleBarStyle: TitleBarStyle.hidden,
     );
 
-    await windowManager.waitUntilReadyToShow(windowOptions, () async {
-      await windowManager.show();
-      await windowManager.focus();
-    });
+    await windowManager.waitUntilReadyToShow(windowOptions, () async {});
   }
 
   // Initialize AudioService for Lockscreen & Notification Center Controls
@@ -71,7 +75,8 @@ Future<void> main(List<String> args) async {
     debugPrint("AudioService initialization: $e");
   }
 
-  final libraryController = LibraryController();
+  // Defer disk scanning when launching directly into a video so playback starts immediately
+  final libraryController = LibraryController(autoScan: initialMediaPath == null);
   final downloaderController = DownloaderController();
   final playerController = FEPlayerController(audioHandler: audioHandler);
 
@@ -80,11 +85,10 @@ Future<void> main(List<String> args) async {
     libraryController.addDownloadedMedia(filePath, title);
   };
 
-  // If launched via "Open With" with a video file argument
-  if (args.isNotEmpty && File(args.first).existsSync()) {
-    final file = File(args.first);
-    final fileName = file.path.split(Platform.pathSeparator).last;
-    playerController.loadMedia(file.path, name: fileName);
+  // Start opening initial file if launched via double-click / "Open With"
+  if (initialMediaPath != null) {
+    final fileName = initialMediaPath.split(Platform.pathSeparator).last;
+    playerController.loadMedia(initialMediaPath, name: fileName);
   }
 
   runApp(
@@ -94,13 +98,15 @@ Future<void> main(List<String> args) async {
         ChangeNotifierProvider.value(value: libraryController),
         ChangeNotifierProvider.value(value: downloaderController),
       ],
-      child: const FEPlayerApp(),
+      child: FEPlayerApp(startInPlayer: initialMediaPath != null),
     ),
   );
 }
 
 class FEPlayerApp extends StatelessWidget {
-  const FEPlayerApp({super.key});
+  final bool startInPlayer;
+
+  const FEPlayerApp({super.key, this.startInPlayer = false});
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +114,8 @@ class FEPlayerApp extends StatelessWidget {
       title: 'FE Player - Multimedia Organizer',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: const MainShell(),
+      color: startInPlayer ? Colors.black : AppTheme.backgroundLight,
+      home: MainShell(startInPlayer: startInPlayer),
     );
   }
 }

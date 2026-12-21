@@ -67,7 +67,18 @@ class LibraryController extends ChangeNotifier {
   String _selectedFolder = "All Media";
   String get selectedFolder => _selectedFolder;
 
-  LibraryController() {
+  bool _hasStartedScan = false;
+
+  LibraryController({bool autoScan = true}) {
+    if (autoScan) {
+      _hasStartedScan = true;
+      initAndScan();
+    }
+  }
+
+  void ensureInitialized() {
+    if (_hasStartedScan) return;
+    _hasStartedScan = true;
     initAndScan();
   }
 
