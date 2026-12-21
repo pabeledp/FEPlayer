@@ -87,6 +87,13 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
+# Install bundled FE Stream Engine binaries alongside the executable
+set(ENGINE_BUNDLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/engine")
+if(EXISTS "${ENGINE_BUNDLE_DIR}")
+  install(DIRECTORY "${ENGINE_BUNDLE_DIR}/"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/engine" COMPONENT Runtime)
+endif()
+
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"

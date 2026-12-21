@@ -16,6 +16,8 @@ class DownloadProgressCard extends StatelessWidget {
     final downloader = context.watch<DownloaderController>();
     final player = context.read<FEPlayerController>();
     final isCompleted = item.status == DownloadStatus.completed;
+    final isMerging = item.status == DownloadStatus.merging;
+    final isFailed = item.status == DownloadStatus.failed;
 
     return GlassCard(
       margin: const EdgeInsets.only(bottom: 14),
@@ -114,25 +116,45 @@ class DownloadProgressCard extends StatelessWidget {
                     child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
                   ),
                 )
+              else if (isFailed)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _GlassCircularButton(
+                      icon: Icons.refresh_rounded,
+                      tooltip: "Retry",
+                      onTap: () => downloader.resumeDownload(item),
+                    ),
+                    const SizedBox(width: 6),
+                    _GlassCircularButton(
+                      icon: Icons.close_rounded,
+                      tooltip: "Dismiss",
+                      isDestructive: true,
+                      onTap: () => downloader.cancelDownload(item),
+                    ),
+                  ],
+                )
               else
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // Pause / Resume
-                    _GlassCircularButton(
-                      icon: item.status == DownloadStatus.paused
-                          ? Icons.play_arrow_rounded
-                          : Icons.pause_rounded,
-                      tooltip: item.status == DownloadStatus.paused ? "Resume" : "Pause",
-                      onTap: () {
-                        if (item.status == DownloadStatus.paused) {
-                          downloader.resumeDownload(item);
-                        } else {
-                          downloader.pauseDownload(item);
-                        }
-                      },
-                    ),
-                    const SizedBox(width: 6),
+                    if (!isMerging) ...[
+                      // Pause / Resume
+                      _GlassCircularButton(
+                        icon: item.status == DownloadStatus.paused
+                            ? Icons.play_arrow_rounded
+                            : Icons.pause_rounded,
+                        tooltip: item.status == DownloadStatus.paused ? "Resume" : "Pause",
+                        onTap: () {
+                          if (item.status == DownloadStatus.paused) {
+                            downloader.resumeDownload(item);
+                          } else {
+                            downloader.pauseDownload(item);
+                          }
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                     // Cancel
                     _GlassCircularButton(
                       icon: Icons.close_rounded,
@@ -179,16 +201,26 @@ class DownloadProgressCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                isCompleted ? "Completed" : "${item.formattedProgress} • ${item.formattedDownloaded}",
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF0F172A),
-                  fontFamily: 'monospace',
+              Expanded(
+                child: Text(
+                  isCompleted
+                      ? "Completed"
+                      : (isFailed
+                          ? (item.errorMessage ?? "Download failed")
+                          : (isMerging
+                              ? "Finalizing & muxing media..."
+                              : "${item.formattedProgress} • ${item.formattedDownloaded}")),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: isFailed ? Colors.red : const Color(0xFF0F172A),
+                    fontFamily: 'monospace',
+                  ),
                 ),
               ),
-              if (!isCompleted)
+              if (!isCompleted && !isFailed && !isMerging) ...[
+                const SizedBox(width: 8),
                 Text(
                   "${item.formattedSpeed} • ETA: ${item.eta}",
                   style: const TextStyle(
@@ -198,6 +230,7 @@ class DownloadProgressCard extends StatelessWidget {
                     fontFamily: 'monospace',
                   ),
                 ),
+              ],
             ],
           ),
         ],

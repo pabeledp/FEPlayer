@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,8 @@ import '../models/download_item.dart';
 class DownloaderController extends ChangeNotifier {
   final YoutubeExplode _yt = YoutubeExplode();
   static const MethodChannel _mediaScannerChannel = MethodChannel('com.example.fe_player/media_scanner');
+
+  final Map<String, Process> _activeProcesses = {};
 
   bool _isFetching = false;
   bool get isFetching => _isFetching;
@@ -44,11 +47,32 @@ class DownloaderController extends ChangeNotifier {
   // Custom callback to notify LibraryController when download finishes
   Function(String path, String title)? onDownloadComplete;
 
+  String? _resolveStreamEnginePath() {
+    if (kIsWeb || !Platform.isWindows) return null;
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final candidates = [
+      '$exeDir${Platform.pathSeparator}engine${Platform.pathSeparator}fe_stream_engine.exe',
+      '${Directory.current.path}${Platform.pathSeparator}windows${Platform.pathSeparator}engine${Platform.pathSeparator}fe_stream_engine.exe',
+    ];
+    for (final path in candidates) {
+      if (File(path).existsSync()) return path;
+    }
+    return null;
+  }
+
   // Detected link platform
   String detectPlatform(String url) {
     final lower = url.toLowerCase();
     if (lower.contains('youtube.com') || lower.contains('youtu.be')) {
       return 'YouTube';
+    } else if (lower.contains('facebook.com') || lower.contains('fb.watch')) {
+      return 'Facebook';
+    } else if (lower.contains('instagram.com')) {
+      return 'Instagram';
+    } else if (lower.contains('tiktok.com')) {
+      return 'TikTok';
+    } else if (lower.contains('twitter.com') || lower.contains('x.com')) {
+      return 'X / Twitter';
     } else if (lower.contains('vimeo.com')) {
       return 'Vimeo';
     } else if (lower.contains('dailymotion.com')) {
@@ -84,7 +108,7 @@ class DownloaderController extends ChangeNotifier {
     notifyListeners();
   }
 
-  // 1. Fetch Metadata from URL (Smart Auto-Fetch)
+  // 1. Fetch Metadata from URL (FE Stream Engine on Windows, Dart fallback elsewhere)
   Future<void> fetchMetadata(String rawUrl) async {
     final url = rawUrl.trim();
     if (url.isEmpty || (url == _lastFetchedUrl && _currentMetadata != null)) return;
@@ -96,91 +120,262 @@ class DownloaderController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      if (url.contains('youtube.com') || url.contains('youtu.be')) {
-        final videoId = VideoId(url);
-        final video = await _yt.videos.get(videoId);
-        final manifest = await _yt.videos.streamsClient.getManifest(videoId);
-
-        final resolutions = <DownloadResolution>[];
-
-        // Muxed streams (<= 720p)
-        for (final stream in manifest.muxed) {
-          resolutions.add(DownloadResolution(
-            label: stream.qualityLabel,
-            height: stream.videoResolution.height,
-            qualityLabel: "${stream.qualityLabel} (Standard)",
-            approxSizeBytes: stream.size.totalBytes,
-            isVideoOnly: false,
-          ));
-        }
-
-        // High quality video streams (1080p, 1440p 2K, 2160p 4K)
-        for (final stream in manifest.videoOnly) {
-          final h = stream.videoResolution.height;
-          if (h >= 1080 && !resolutions.any((r) => r.height == h)) {
-            String label = "${h}p";
-            if (h >= 2160) {
-              label = "4K (2160p)";
-            } else if (h >= 1440) {
-              label = "2K (1440p)";
-            } else if (h >= 1080) {
-              label = "1080p Full HD";
-            }
-
-            resolutions.add(DownloadResolution(
-              label: label,
-              height: h,
-              qualityLabel: "$label (Ultra Crisp)",
-              approxSizeBytes: stream.size.totalBytes + (manifest.audioOnly.isNotEmpty ? manifest.audioOnly.withHighestBitrate().size.totalBytes : 0),
-              isVideoOnly: true,
-            ));
-          }
-        }
-
-        resolutions.sort((a, b) => b.height.compareTo(a.height));
-
-        _currentMetadata = DownloadMetadata(
-          id: video.id.value,
-          title: video.title,
-          author: video.author,
-          thumbnailUrl: video.thumbnails.highResUrl,
-          duration: video.duration ?? const Duration(minutes: 3, seconds: 45),
-          sourceUrl: url,
-          availableResolutions: resolutions.isNotEmpty
-              ? resolutions
-              : [
-                  DownloadResolution(label: "1080p Full HD", height: 1080, qualityLabel: "1080p 60fps", approxSizeBytes: 85 * 1024 * 1024),
-                  DownloadResolution(label: "720p HD", height: 720, qualityLabel: "720p HD", approxSizeBytes: 42 * 1024 * 1024),
-                  DownloadResolution(label: "480p", height: 480, qualityLabel: "480p SD", approxSizeBytes: 20 * 1024 * 1024),
-                ],
-        );
+      final engineExe = _resolveStreamEnginePath();
+      if (engineExe != null) {
+        _currentMetadata = await _fetchMetadataWithEngine(engineExe, url);
       } else {
-        // Direct stream / generic web video URL
-        final title = url.split('/').last.split('?').first;
-        _currentMetadata = DownloadMetadata(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          title: title.isNotEmpty ? title : "Online Web Stream",
-          author: detectPlatform(url),
-          thumbnailUrl: "https://images.unsplash.com/photo-1536240478700-b869070f9279?w=800&auto=format&fit=crop&q=60",
-          duration: const Duration(minutes: 4, seconds: 20),
-          sourceUrl: url,
-          availableResolutions: [
-            DownloadResolution(label: "4K (2160p)", height: 2160, qualityLabel: "4K Ultra HD", approxSizeBytes: 320 * 1024 * 1024),
-            DownloadResolution(label: "1080p Full HD", height: 1080, qualityLabel: "1080p HD", approxSizeBytes: 95 * 1024 * 1024),
-            DownloadResolution(label: "720p HD", height: 720, qualityLabel: "720p Standard", approxSizeBytes: 48 * 1024 * 1024),
-            DownloadResolution(label: "480p", height: 480, qualityLabel: "480p SD", approxSizeBytes: 22 * 1024 * 1024),
-          ],
-        );
+        _currentMetadata = await _fetchMetadataFallback(url);
       }
-
       setFormat(_selectedFormat);
     } catch (e) {
-      _fetchError = "Unable to fetch stream: ${e.toString()}";
+      _fetchError = _sanitizeErrorMessage(e.toString());
       debugPrint("Metadata fetch error: $e");
     } finally {
       _isFetching = false;
       notifyListeners();
     }
+  }
+
+  String _sanitizeErrorMessage(String raw) {
+    final lower = raw.toLowerCase();
+    if (lower.contains('private') || lower.contains('sign in') || lower.contains('login')) {
+      return "This media is private or requires sign-in access.";
+    }
+    if (lower.contains('unavailable') || lower.contains('not available') || lower.contains('404')) {
+      return "Media stream is unavailable or removed.";
+    }
+    if (lower.contains('unsupported url') || lower.contains('unable to extract')) {
+      return "Unsupported or invalid media link. Please check the URL.";
+    }
+    return "Unable to fetch media stream. Please check the link and try again.";
+  }
+
+  Future<DownloadMetadata> _fetchMetadataWithEngine(String engineExe, String url) async {
+    final engineDir = File(engineExe).parent.path;
+    final result = await Process.run(
+      engineExe,
+      [
+        '--dump-single-json',
+        '--no-playlist',
+        '--no-warnings',
+        '--no-check-certificates',
+        '--ffmpeg-location',
+        engineDir,
+        url,
+      ],
+      runInShell: false,
+    ).timeout(const Duration(seconds: 35));
+
+    if (result.exitCode != 0 || result.stdout.toString().trim().isEmpty) {
+      throw Exception(result.stderr.toString());
+    }
+
+    dynamic decoded = jsonDecode(result.stdout.toString());
+    if (decoded is Map<String, dynamic> &&
+        (decoded['formats'] == null || (decoded['formats'] as List).isEmpty) &&
+        decoded['entries'] is List &&
+        (decoded['entries'] as List).isNotEmpty) {
+      decoded = (decoded['entries'] as List).first;
+    }
+
+    if (decoded is! Map<String, dynamic>) {
+      throw Exception("Invalid media metadata response");
+    }
+
+    final id = (decoded['id'] ?? DateTime.now().millisecondsSinceEpoch).toString();
+    final title = (decoded['title'] ?? decoded['fulltitle'] ?? 'Online Media').toString().trim();
+    final author = (decoded['uploader'] ??
+            decoded['channel'] ??
+            decoded['creator'] ??
+            detectPlatform(url))
+        .toString()
+        .trim();
+
+    String thumbUrl = (decoded['thumbnail'] ?? '').toString();
+    if (thumbUrl.isEmpty && decoded['thumbnails'] is List) {
+      final thumbs = decoded['thumbnails'] as List;
+      for (var i = thumbs.length - 1; i >= 0; i--) {
+        final t = thumbs[i];
+        if (t is Map && t['url'] != null && t['url'].toString().isNotEmpty) {
+          thumbUrl = t['url'].toString();
+          break;
+        }
+      }
+    }
+
+    final durationSec = (decoded['duration'] is num) ? (decoded['duration'] as num).round() : 0;
+    final duration = Duration(seconds: durationSec);
+
+    final formats = (decoded['formats'] is List) ? decoded['formats'] as List : const [];
+
+    int bestAudioSize = 0;
+    double bestAudioTbr = 0;
+    final Map<int, ({int size, double tbr, bool hasAudio})> videoByHeight = {};
+
+    for (final f in formats) {
+      if (f is! Map) continue;
+      final vcodec = (f['vcodec'] ?? 'none').toString();
+      final acodec = (f['acodec'] ?? 'none').toString();
+      final height = (f['height'] is num) ? (f['height'] as num).toInt() : 0;
+      final sizeNum = f['filesize'] ?? f['filesize_approx'];
+      final size = (sizeNum is num) ? sizeNum.toInt() : 0;
+      final tbr = (f['tbr'] is num) ? (f['tbr'] as num).toDouble() : 0.0;
+
+      if (vcodec == 'none' && acodec != 'none') {
+        if (size > bestAudioSize) bestAudioSize = size;
+        if (tbr > bestAudioTbr) bestAudioTbr = tbr;
+      } else if (height >= 144 && vcodec != 'none') {
+        final hasAudio = acodec != 'none';
+        final existing = videoByHeight[height];
+        if (existing == null ||
+            size > existing.size ||
+            (size == 0 && tbr > existing.tbr)) {
+          videoByHeight[height] = (size: size, tbr: tbr, hasAudio: hasAudio);
+        }
+      }
+    }
+
+    if (bestAudioSize == 0 && bestAudioTbr > 0 && durationSec > 0) {
+      bestAudioSize = ((bestAudioTbr * 1000 / 8) * durationSec).round();
+    }
+
+    final resolutions = <DownloadResolution>[];
+    final heights = videoByHeight.keys.toList()..sort((a, b) => b.compareTo(a));
+
+    for (final h in heights) {
+      final info = videoByHeight[h]!;
+      int estBytes = info.size;
+      if (estBytes == 0 && info.tbr > 0 && durationSec > 0) {
+        estBytes = ((info.tbr * 1000 / 8) * durationSec).round();
+      }
+      if (!info.hasAudio && estBytes > 0) {
+        estBytes += bestAudioSize;
+      }
+
+      String label;
+      String qualityLabel;
+      if (h >= 2160) {
+        label = "4K (2160p)";
+        qualityLabel = "4K Ultra HD";
+      } else if (h >= 1440) {
+        label = "2K (1440p)";
+        qualityLabel = "2K Quad HD";
+      } else if (h >= 1080) {
+        label = "1080p Full HD";
+        qualityLabel = "1080p Full HD";
+      } else if (h >= 720) {
+        label = "720p HD";
+        qualityLabel = "720p HD";
+      } else {
+        label = "${h}p";
+        qualityLabel = "${h}p SD";
+      }
+
+      resolutions.add(DownloadResolution(
+        label: label,
+        height: h,
+        qualityLabel: qualityLabel,
+        approxSizeBytes: estBytes,
+        isVideoOnly: !info.hasAudio,
+      ));
+    }
+
+    if (resolutions.isEmpty) {
+      resolutions.addAll([
+        DownloadResolution(label: "1080p Full HD", height: 1080, qualityLabel: "1080p Full HD", approxSizeBytes: 0),
+        DownloadResolution(label: "720p HD", height: 720, qualityLabel: "720p HD", approxSizeBytes: 0),
+        DownloadResolution(label: "480p", height: 480, qualityLabel: "480p SD", approxSizeBytes: 0),
+      ]);
+    }
+
+    return DownloadMetadata(
+      id: id,
+      title: title.isNotEmpty ? title : 'Online Media',
+      author: author.isNotEmpty ? author : detectPlatform(url),
+      thumbnailUrl: thumbUrl,
+      duration: duration,
+      sourceUrl: url,
+      availableResolutions: resolutions,
+    );
+  }
+
+  Future<DownloadMetadata> _fetchMetadataFallback(String url) async {
+    if (url.contains('youtube.com') || url.contains('youtu.be')) {
+      final videoId = VideoId(url);
+      final video = await _yt.videos.get(videoId);
+      final manifest = await _yt.videos.streamsClient.getManifest(videoId);
+
+      final resolutions = <DownloadResolution>[];
+
+      for (final stream in manifest.muxed) {
+        resolutions.add(DownloadResolution(
+          label: stream.qualityLabel,
+          height: stream.videoResolution.height,
+          qualityLabel: "${stream.qualityLabel} (Standard)",
+          approxSizeBytes: stream.size.totalBytes,
+          isVideoOnly: false,
+        ));
+      }
+
+      for (final stream in manifest.videoOnly) {
+        final h = stream.videoResolution.height;
+        if (h >= 1080 && !resolutions.any((r) => r.height == h)) {
+          String label = "${h}p";
+          if (h >= 2160) {
+            label = "4K (2160p)";
+          } else if (h >= 1440) {
+            label = "2K (1440p)";
+          } else if (h >= 1080) {
+            label = "1080p Full HD";
+          }
+
+          resolutions.add(DownloadResolution(
+            label: label,
+            height: h,
+            qualityLabel: "$label (Ultra Crisp)",
+            approxSizeBytes: stream.size.totalBytes +
+                (manifest.audioOnly.isNotEmpty
+                    ? manifest.audioOnly.withHighestBitrate().size.totalBytes
+                    : 0),
+            isVideoOnly: true,
+          ));
+        }
+      }
+
+      resolutions.sort((a, b) => b.height.compareTo(a.height));
+
+      return DownloadMetadata(
+        id: video.id.value,
+        title: video.title,
+        author: video.author,
+        thumbnailUrl: video.thumbnails.highResUrl,
+        duration: video.duration ?? const Duration(minutes: 3, seconds: 45),
+        sourceUrl: url,
+        availableResolutions: resolutions.isNotEmpty
+            ? resolutions
+            : [
+                DownloadResolution(label: "1080p Full HD", height: 1080, qualityLabel: "1080p 60fps", approxSizeBytes: 85 * 1024 * 1024),
+                DownloadResolution(label: "720p HD", height: 720, qualityLabel: "720p HD", approxSizeBytes: 42 * 1024 * 1024),
+                DownloadResolution(label: "480p", height: 480, qualityLabel: "480p SD", approxSizeBytes: 20 * 1024 * 1024),
+              ],
+      );
+    }
+
+    final title = url.split('/').last.split('?').first;
+    return DownloadMetadata(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      title: title.isNotEmpty ? title : "Online Web Stream",
+      author: detectPlatform(url),
+      thumbnailUrl: "",
+      duration: const Duration(minutes: 4, seconds: 20),
+      sourceUrl: url,
+      availableResolutions: [
+        DownloadResolution(label: "4K (2160p)", height: 2160, qualityLabel: "4K Ultra HD", approxSizeBytes: 320 * 1024 * 1024),
+        DownloadResolution(label: "1080p Full HD", height: 1080, qualityLabel: "1080p HD", approxSizeBytes: 95 * 1024 * 1024),
+        DownloadResolution(label: "720p HD", height: 720, qualityLabel: "720p Standard", approxSizeBytes: 48 * 1024 * 1024),
+        DownloadResolution(label: "480p", height: 480, qualityLabel: "480p SD", approxSizeBytes: 22 * 1024 * 1024),
+      ],
+    );
   }
 
   // 2. Start Download Process
@@ -202,16 +397,14 @@ class DownloaderController extends ChangeNotifier {
     );
 
     _activeDownloads.insert(0, download);
-    _currentMetadata = null; // Clear input card
+    _currentMetadata = null;
     notifyListeners();
 
     _runDownloadWorker(download);
   }
 
-  // Determine public media gallery directory on Android & desktop
   Future<Directory> _getDestinationDirectory(DownloadFormat format) async {
     if (!kIsWeb && Platform.isAndroid) {
-      // Check standard public Android Movies / Download / Music folders
       final publicRoot = Directory('/storage/emulated/0');
       if (await publicRoot.exists()) {
         final folderName = format == DownloadFormat.audioMp3 ? 'Music' : 'Movies';
@@ -222,7 +415,6 @@ class DownloaderController extends ChangeNotifier {
           }
           return galleryDir;
         } catch (_) {
-          // Fallback to Download folder
           final downloadDir = Directory('/storage/emulated/0/Download/FEPlayer');
           if (!await downloadDir.exists()) {
             await downloadDir.create(recursive: true);
@@ -232,23 +424,191 @@ class DownloaderController extends ChangeNotifier {
       }
     }
 
-    // Default fallback
     final docs = await getApplicationDocumentsDirectory();
-    final targetDir = Directory('${docs.path}/FEPlayer_Media');
+    final targetDir = Directory('${docs.path}${Platform.pathSeparator}FEPlayer_Media');
     if (!await targetDir.exists()) {
       await targetDir.create(recursive: true);
     }
     return targetDir;
   }
 
-  // High-Performance Chunked Resumable Engine with Android MediaStore Sync
+  String _sanitizeFilename(String raw) {
+    final cleaned = raw
+        .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (cleaned.isEmpty) return 'FE_Media_${DateTime.now().millisecondsSinceEpoch}';
+    return cleaned.length > 100 ? cleaned.substring(0, 100).trim() : cleaned;
+  }
+
   Future<void> _runDownloadWorker(ActiveDownload item) async {
+    final engineExe = _resolveStreamEnginePath();
+    if (engineExe != null) {
+      await _runEngineDownload(engineExe, item);
+    } else {
+      await _runHttpFallbackDownload(item);
+    }
+  }
+
+  Future<void> _runEngineDownload(String engineExe, ActiveDownload item) async {
     try {
       final targetDir = await _getDestinationDirectory(item.format);
-      final sanitizedTitle = item.metadata.title.replaceAll(RegExp(r'[^\w\s\.-]'), '_');
+      final sanitizedTitle = _sanitizeFilename(item.metadata.title);
+      final qualityTag = _sanitizeFilename(item.resolution.label);
+      final baseName = "${sanitizedTitle}_$qualityTag";
       final ext = item.format == DownloadFormat.audioMp3 ? 'mp3' : 'mp4';
-      final fileName = "${sanitizedTitle}_${item.resolution.label}.$ext";
-      final filePath = "${targetDir.path}/$fileName";
+      final expectedPath = "${targetDir.path}${Platform.pathSeparator}$baseName.$ext";
+      item.savePath = expectedPath;
+
+      final engineDir = File(engineExe).parent.path;
+      final args = <String>[
+        '--no-playlist',
+        '--no-warnings',
+        '--no-check-certificates',
+        '--continue',
+        '--newline',
+        '--progress',
+        '--ffmpeg-location',
+        engineDir,
+        '--progress-template',
+        'download:FEPROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s',
+        '--progress-template',
+        'postprocess:FEMERGE|%(progress.status)s',
+        '-O',
+        'after_move:FEFILE|%(filepath)s',
+        '-o',
+        '${targetDir.path}${Platform.pathSeparator}$baseName.%(ext)s',
+      ];
+
+      if (item.format == DownloadFormat.audioMp3) {
+        args.addAll([
+          '-f',
+          'bestaudio/best',
+          '-x',
+          '--audio-format',
+          'mp3',
+          '--audio-quality',
+          '0',
+        ]);
+      } else {
+        final h = item.resolution.height;
+        final formatSelector = h > 0
+            ? 'bv*[height<=$h][ext=mp4]+ba[ext=m4a]/bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b'
+            : 'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b';
+        args.addAll([
+          '-f',
+          formatSelector,
+          '--merge-output-format',
+          'mp4',
+        ]);
+      }
+
+      args.add(item.metadata.sourceUrl);
+
+      final process = await Process.start(engineExe, args, runInShell: false);
+      _activeProcesses[item.id] = process;
+
+      var lastUiUpdate = DateTime.now();
+      String? resolvedFinalPath;
+
+      final stdoutDone = process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
+        if (line.startsWith('FEPROG|')) {
+          final parts = line.split('|');
+          if (parts.length >= 5) {
+            final dlBytes = double.tryParse(parts[1])?.round() ?? item.downloadedBytes;
+            final totBytes = double.tryParse(parts[2])?.round() ??
+                double.tryParse(parts[3])?.round() ??
+                item.totalBytes;
+            final speed = double.tryParse(parts[4]) ?? 0.0;
+
+            item.downloadedBytes = dlBytes;
+            if (totBytes > 0) {
+              item.totalBytes = totBytes;
+            }
+            item.speedBytesPerSec = speed;
+            if (item.totalBytes > 0) {
+              item.progress = (item.downloadedBytes / item.totalBytes).clamp(0.0, 0.99);
+            }
+
+            final now = DateTime.now();
+            if (now.difference(lastUiUpdate).inMilliseconds >= 220) {
+              lastUiUpdate = now;
+              notifyListeners();
+            }
+          }
+        } else if (line.startsWith('FEMERGE|')) {
+          item.status = DownloadStatus.merging;
+          item.speedBytesPerSec = 0;
+          notifyListeners();
+        } else if (line.startsWith('FEFILE|')) {
+          final p = line.substring('FEFILE|'.length).trim();
+          if (p.isNotEmpty) {
+            resolvedFinalPath = p;
+          }
+        }
+      }).asFuture<void>();
+
+      final stderrBuf = StringBuffer();
+      final stderrDone = process.stderr
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
+        stderrBuf.writeln(line);
+      }).asFuture<void>();
+
+      final exitCode = await process.exitCode;
+      await Future.wait([stdoutDone, stderrDone]);
+      _activeProcesses.remove(item.id);
+
+      if (item.status == DownloadStatus.paused || item.status == DownloadStatus.failed) {
+        return;
+      }
+
+      if (exitCode != 0) {
+        throw Exception(stderrBuf.toString());
+      }
+
+      final finalPath = resolvedFinalPath ?? expectedPath;
+      if (!await File(finalPath).exists()) {
+        throw Exception("Output file missing after processing");
+      }
+
+      item.savePath = finalPath;
+      item.status = DownloadStatus.completed;
+      item.progress = 1.0;
+      item.speedBytesPerSec = 0;
+      _activeDownloads.remove(item);
+      _completedDownloads.insert(0, item);
+      notifyListeners();
+
+      triggerIslandToast("Saved to FE Library");
+      if (onDownloadComplete != null) {
+        onDownloadComplete!(finalPath, item.metadata.title);
+      }
+    } catch (e) {
+      _activeProcesses.remove(item.id);
+      if (item.status == DownloadStatus.paused || item.status == DownloadStatus.failed) {
+        return;
+      }
+      item.status = DownloadStatus.failed;
+      item.errorMessage = _sanitizeErrorMessage(e.toString());
+      item.speedBytesPerSec = 0;
+      debugPrint("Engine download failure: $e");
+      notifyListeners();
+    }
+  }
+
+  // Fallback pure-Dart downloader for non-Windows platforms
+  Future<void> _runHttpFallbackDownload(ActiveDownload item) async {
+    try {
+      final targetDir = await _getDestinationDirectory(item.format);
+      final sanitizedTitle = _sanitizeFilename(item.metadata.title);
+      final ext = item.format == DownloadFormat.audioMp3 ? 'mp3' : 'mp4';
+      final fileName = "${sanitizedTitle}_${_sanitizeFilename(item.resolution.label)}.$ext";
+      final filePath = "${targetDir.path}${Platform.pathSeparator}$fileName";
       item.savePath = filePath;
 
       final isYouTube = item.metadata.sourceUrl.contains('youtube.com') ||
@@ -262,7 +622,6 @@ class DownloaderController extends ChangeNotifier {
       const maxRetries = 5;
       var file = File(filePath);
 
-      // Check existing downloaded size if resuming
       int startByte = 0;
       if (await file.exists()) {
         startByte = await file.length();
@@ -308,7 +667,7 @@ class DownloaderController extends ChangeNotifier {
           if (item.downloadedBytes > 0) {
             request.headers.set('Range', 'bytes=${item.downloadedBytes}-');
           }
-          request.headers.set('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+          request.headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36');
 
           final response = await request.close();
 
@@ -326,7 +685,7 @@ class DownloaderController extends ChangeNotifier {
 
           final output = file.openWrite(mode: FileMode.append);
           final buffer = BytesBuilder(copy: false);
-          const flushThreshold = 512 * 1024; // 512 KB RAM buffer for silky smooth I/O
+          const flushThreshold = 512 * 1024;
 
           await for (final chunk in response) {
             if (item.status == DownloadStatus.failed) {
@@ -341,7 +700,6 @@ class DownloaderController extends ChangeNotifier {
             item.downloadedBytes += chunk.length;
             item.progress = (item.downloadedBytes / (item.totalBytes > 0 ? item.totalBytes : 1)).clamp(0.0, 1.0);
 
-            // Flush RAM buffer to disk in batches
             if (buffer.length >= flushThreshold) {
               output.add(buffer.takeBytes());
             }
@@ -363,7 +721,6 @@ class DownloaderController extends ChangeNotifier {
           await output.flush();
           await output.close();
 
-          // If loop completed cleanly and all bytes reached
           if (item.downloadedBytes >= item.totalBytes) {
             break;
           }
@@ -384,7 +741,6 @@ class DownloaderController extends ChangeNotifier {
         _completedDownloads.insert(0, item);
         notifyListeners();
 
-        // Android Gallery / MediaStore Immediate Sync
         if (!kIsWeb && Platform.isAndroid) {
           try {
             await _mediaScannerChannel.invokeMethod('scanFile', {'path': filePath});
@@ -393,17 +749,19 @@ class DownloaderController extends ChangeNotifier {
           }
         }
 
-        // Trigger Apple-style Island Toast
-        triggerIslandToast("Saved to Phone Gallery & FE Library");
+        triggerIslandToast(
+          !kIsWeb && Platform.isAndroid
+              ? "Saved to Phone Gallery & FE Library"
+              : "Saved to FE Library",
+        );
 
-        // Notify Library Controller
         if (onDownloadComplete != null) {
           onDownloadComplete!(filePath, item.metadata.title);
         }
       }
     } catch (e) {
       item.status = DownloadStatus.failed;
-      item.errorMessage = "Download interrupted: $e";
+      item.errorMessage = "Download interrupted. Please try again.";
       debugPrint("Download failure: $e");
       notifyListeners();
     }
@@ -412,17 +770,22 @@ class DownloaderController extends ChangeNotifier {
   void pauseDownload(ActiveDownload item) {
     item.status = DownloadStatus.paused;
     item.speedBytesPerSec = 0;
+    final proc = _activeProcesses.remove(item.id);
+    proc?.kill();
     notifyListeners();
   }
 
   void resumeDownload(ActiveDownload item) {
     item.status = DownloadStatus.downloading;
+    item.errorMessage = null;
     notifyListeners();
     _runDownloadWorker(item);
   }
 
   void cancelDownload(ActiveDownload item) {
     item.status = DownloadStatus.failed;
+    final proc = _activeProcesses.remove(item.id);
+    proc?.kill();
     _activeDownloads.remove(item);
     notifyListeners();
   }
@@ -441,6 +804,10 @@ class DownloaderController extends ChangeNotifier {
 
   @override
   void dispose() {
+    for (final proc in _activeProcesses.values) {
+      proc.kill();
+    }
+    _activeProcesses.clear();
     _yt.close();
     _toastTimer?.cancel();
     super.dispose();

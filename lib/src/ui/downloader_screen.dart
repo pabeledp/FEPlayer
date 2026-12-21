@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -18,6 +19,7 @@ class DownloaderScreen extends StatefulWidget {
 class _DownloaderScreenState extends State<DownloaderScreen> {
   final TextEditingController _urlController = TextEditingController();
   String _detectedPlatform = "";
+  Timer? _autoFetchDebounce;
 
   @override
   void initState() {
@@ -35,9 +37,18 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
       });
     }
 
-    // Smart Auto-Fetch when valid YouTube or media link is pasted
-    if ((url.contains("youtube.com/") || url.contains("youtu.be/")) && url.length >= 18) {
-      downloader.fetchMetadata(url);
+    _autoFetchDebounce?.cancel();
+    final uri = Uri.tryParse(url);
+    final isValidWebUrl = uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.contains('.') &&
+        url.length >= 14;
+    if (isValidWebUrl) {
+      _autoFetchDebounce = Timer(const Duration(milliseconds: 500), () {
+        if (mounted) {
+          downloader.fetchMetadata(url);
+        }
+      });
     }
   }
 
@@ -54,6 +65,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
 
   @override
   void dispose() {
+    _autoFetchDebounce?.cancel();
     _urlController.removeListener(_onUrlChanged);
     _urlController.dispose();
     super.dispose();
@@ -134,7 +146,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                         controller: _urlController,
                         onSubmitted: (url) => downloader.fetchMetadata(url),
                         decoration: InputDecoration(
-                          hintText: "Paste YouTube or video stream link...",
+                          hintText: "Paste video or audio link (YouTube, Social, Web)...",
                           hintStyle: const TextStyle(fontSize: 13, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
                           border: InputBorder.none,
                           isDense: true,
