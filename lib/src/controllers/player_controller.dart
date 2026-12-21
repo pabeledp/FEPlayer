@@ -265,6 +265,9 @@ class FEPlayerController extends ChangeNotifier {
   StreamSubscription<VideoParams>? _videoParamsSub;
   Future<void> _windowResizeQueue = Future.value();
   Completer<void>? _initialAutoFitCompleter;
+  double? _nativeVideoWidth;
+  double? _nativeVideoHeight;
+  (int, int)? _lastAppliedSurfaceSize;
 
   /// Waits briefly for the initial video window auto-fit to finish on cold launch.
   Future<void> waitForInitialAutoFit({
@@ -297,7 +300,7 @@ class FEPlayerController extends ChangeNotifier {
   void _initPlayer() {
     player = Player(
       configuration: const PlayerConfiguration(
-        bufferSize: 128 * 1024 * 1024,
+        bufferSize: 48 * 1024 * 1024,
         pitch: true,
         title: 'FE Player',
       ),
@@ -344,9 +347,12 @@ class FEPlayerController extends ChangeNotifier {
       if (_abLoopA != null && _abLoopB != null && pos >= _abLoopB!) {
         player.seek(_abLoopA!);
       }
+      // Skip UI rebuilds while watching with hidden controls so low-end CPUs stay 100% dedicated to playback
+      if (!_controlsVisible && audioHandler == null) {
+        return;
+      }
       final now = DateTime.now();
-      final minIntervalMs = _controlsVisible ? 200 : 500;
-      if (now.difference(lastPosNotify).inMilliseconds >= minIntervalMs) {
+      if (now.difference(lastPosNotify).inMilliseconds >= 220) {
         lastPosNotify = now;
         if (audioHandler != null) {
           _syncAudioServiceNotification();
@@ -426,7 +432,48 @@ class FEPlayerController extends ChangeNotifier {
 
   void _onVideoDimensionsAvailable(double width, double height) {
     if (width <= 0 || height <= 0) return;
+    _nativeVideoWidth ??= width;
+    _nativeVideoHeight ??= height;
+    _syncOptimalVideoSurfaceSize();
     _onVideoAspectAvailable(width / height);
+  }
+
+  void _syncOptimalVideoSurfaceSize() {
+    if (!_isDesktop || !_isPlayerActive) return;
+    final nativeW = _nativeVideoWidth;
+    final nativeH = _nativeVideoHeight;
+    if (nativeW == null || nativeH == null || nativeW <= 0 || nativeH <= 0) return;
+
+    // When zoomed in, allow full native video resolution for sharp detail.
+    if (_videoZoom > 0.05) {
+      if (_lastAppliedSurfaceSize != null) {
+        _lastAppliedSurfaceSize = null;
+        unawaited(videoController.setSize());
+      }
+      return;
+    }
+
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isEmpty) return;
+    final displaySize = views.first.display.size;
+    final maxW = displaySize.width > 0 ? displaySize.width : 1920.0;
+    final maxH = displaySize.height > 0 ? displaySize.height : 1080.0;
+
+    if (nativeW <= maxW && nativeH <= maxH) {
+      if (_lastAppliedSurfaceSize != null) {
+        _lastAppliedSurfaceSize = null;
+        unawaited(videoController.setSize());
+      }
+      return;
+    }
+
+    final scale = math.min(maxW / nativeW, maxH / nativeH);
+    final targetW = math.max(2, ((nativeW * scale).round() ~/ 2) * 2);
+    final targetH = math.max(2, ((nativeH * scale).round() ~/ 2) * 2);
+    final target = (targetW, targetH);
+    if (_lastAppliedSurfaceSize == target) return;
+    _lastAppliedSurfaceSize = target;
+    unawaited(videoController.setSize(width: targetW, height: targetH));
   }
 
   void _onVideoAspectAvailable(double aspect) {
@@ -616,9 +663,12 @@ class FEPlayerController extends ChangeNotifier {
     if (native == null) return;
 
     try {
+      await native.setProperty('profile', 'fast');
       await Future.wait([
         native.setProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no'),
+        native.setProperty('hwdec-codecs', 'all'),
         native.setProperty('vd-lavc-threads', '0'),
+        native.setProperty('dither-depth', 'no'),
         native.setProperty('scale', 'bilinear'),
         native.setProperty('dscale', 'bilinear'),
         native.setProperty('cscale', 'bilinear'),
@@ -626,12 +676,12 @@ class FEPlayerController extends ChangeNotifier {
         native.setProperty('sigmoid-upscaling', 'no'),
         native.setProperty('interpolation', 'no'),
         native.setProperty('opengl-pbo', 'yes'),
-        native.setProperty('framedrop', 'vo'),
+        native.setProperty('framedrop', 'no'),
         native.setProperty('volume-max', '150'),
         native.setProperty('keep-open', 'yes'),
         native.setProperty('cache', 'yes'),
-        native.setProperty('demuxer-max-bytes', '192MiB'),
-        native.setProperty('demuxer-max-back-bytes', '64MiB'),
+        native.setProperty('demuxer-max-bytes', '64MiB'),
+        native.setProperty('demuxer-max-back-bytes', '24MiB'),
         native.setProperty('sub-auto', 'fuzzy'),
         native.setProperty('audio-pitch-correction', 'yes'),
         native.setProperty('osd-level', '0'),
@@ -1151,6 +1201,7 @@ class FEPlayerController extends ChangeNotifier {
   Future<void> setZoom(double value) async {
     _videoZoom = value.clamp(-2.0, 3.0);
     await _setEngineProperty('video-zoom', _videoZoom.toStringAsFixed(2));
+    _syncOptimalVideoSurfaceSize();
     showOsd('Zoom: ${(_videoZoom * 100).round()}%', icon: Icons.zoom_in_rounded);
   }
 
@@ -1188,6 +1239,7 @@ class FEPlayerController extends ChangeNotifier {
     await _setEngineProperty('video-pan-y', '0');
     await _setEngineProperty('video-rotate', '0');
     await _setEngineProperty('video-aspect-override', 'no');
+    _syncOptimalVideoSurfaceSize();
     if (_isDesktop && _isPlayerActive && !_isFullscreen) {
       _awaitingAutoFit = true;
       _lastFittedAspect = null;
@@ -1552,6 +1604,9 @@ class FEPlayerController extends ChangeNotifier {
     _mediaLoadGeneration++;
     _awaitingAutoFit = true;
     _lastFittedAspect = null;
+    _nativeVideoWidth = null;
+    _nativeVideoHeight = null;
+    _lastAppliedSurfaceSize = null;
     _mediaOpenedAt = DateTime.now();
     _isPlayerActive = true;
     _controlsVisible = true;

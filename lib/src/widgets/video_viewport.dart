@@ -571,15 +571,12 @@ class _VideoSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final videoController = context.read<FEPlayerController>().videoController;
     return RepaintBoundary(
-      child: Container(
-        color: Colors.black,
-        child: Center(
-          child: Video(
-            controller: videoController,
-            controls: NoVideoControls,
-            fit: BoxFit.contain,
-          ),
-        ),
+      child: Video(
+        controller: videoController,
+        controls: NoVideoControls,
+        fit: BoxFit.contain,
+        fill: Colors.black,
+        filterQuality: FilterQuality.low,
       ),
     );
   }
