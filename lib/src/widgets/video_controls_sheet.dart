@@ -297,7 +297,7 @@ class VideoControlsSheet extends StatelessWidget {
                               children: [
                                 _ActionChip(
                                   icon: Icons.memory_rounded,
-                                  label: "HWDec: ${c.hwdecEnabled ? 'AUTO' : 'OFF'}",
+                                  label: "HWDec: ${c.hwdecLabel}",
                                   active: c.hwdecEnabled,
                                   onTap: () => c.toggleHwdec(),
                                 ),

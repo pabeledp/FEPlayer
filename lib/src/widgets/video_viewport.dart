@@ -86,6 +86,7 @@ class _VideoViewportState extends State<VideoViewport> {
   Widget build(BuildContext context) {
     // Select only HUD/overlay flags so playback position ticks never rebuild VideoViewport
     context.select<FEPlayerController, String>((c) =>
+        '${c.isAudioOnly}|${c.fileName}|'
         '${c.showPlayPauseOverlay}|${c.isOverlayPlayIcon}|'
         '${c.showSeekLeftFeedback}|${c.showSeekRightFeedback}|'
         '${c.isDraggingSeek}|${c.dragSeekTarget.inSeconds}|'
@@ -204,6 +205,47 @@ class _VideoViewportState extends State<VideoViewport> {
         children: [
           // 1. Hardware-Accelerated Video Surface (isolated from HUD rebuilds)
           const _VideoSurface(),
+
+          // 1b. Sleek Dark-Glass Audio Centerpiece when playing audio-only tracks
+          if (controller.isAudioOnly)
+            Center(
+              child: IgnorePointer(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 112,
+                      height: 112,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: AppTheme.accentGradient,
+                        boxShadow: AppTheme.cyanGlow,
+                      ),
+                      child: const Icon(
+                        Icons.music_note_rounded,
+                        color: Colors.white,
+                        size: 54,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      child: Text(
+                        controller.fileName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
 
           // 2. Play / Pause Center Flash Animation (shape-free smooth icon)
           Positioned.fill(

@@ -3,31 +3,18 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../constants/media_formats.dart';
 import '../models/media_file.dart';
 import '../models/media_folder.dart';
 
 class MediaScannerRepository {
   static const String _cacheKey = "cached_media_files_v1";
 
-  static const List<String> videoExtensions = [
-    '.mp4',
-    '.mkv',
-    '.webm',
-    '.avi',
-    '.mov',
-    '.flv',
-    '.ts',
-    '.m4v',
-  ];
+  static List<String> get videoExtensions =>
+      MediaFormats.videoExtensions.map((e) => '.$e').toList(growable: false);
 
-  static const List<String> audioExtensions = [
-    '.mp3',
-    '.m4a',
-    '.wav',
-    '.aac',
-    '.flac',
-    '.ogg',
-  ];
+  static List<String> get audioExtensions =>
+      MediaFormats.audioExtensions.map((e) => '.$e').toList(growable: false);
 
   // 1. Load from Shared Preferences Local Cache
   Future<List<LocalMediaFile>> loadCachedMedia() async {
@@ -155,8 +142,11 @@ class MediaScannerRepository {
           await for (final entity in dir.list(recursive: false, followLinks: false)) {
             if (entity is File) {
               final pathLower = entity.path.toLowerCase();
-              final isVideo = videoExtensions.any((ext) => pathLower.endsWith(ext));
-              final isAudio = audioExtensions.any((ext) => pathLower.endsWith(ext));
+              if (RegExp(r'\.f[0-9]{1,5}(-[0-9]+)?\.[^.]+$').hasMatch(pathLower)) {
+                continue;
+              }
+              final isVideo = MediaFormats.isVideoPath(pathLower);
+              final isAudio = MediaFormats.isAudioPath(pathLower);
 
               if (isVideo || isAudio) {
                 final stat = await entity.stat();

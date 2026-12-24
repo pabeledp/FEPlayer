@@ -47,15 +47,17 @@ class _MainShellState extends State<MainShell> {
     if (!_isDesktop) return;
     if (widget.startInPlayer && mounted) {
       final player = context.read<FEPlayerController>();
-      // Wait for initial video auto-fit sizing and first decoded video frame so
-      // the window opens directly at the video size with zero white flash.
-      await player.waitForInitialAutoFit(
-        timeout: const Duration(milliseconds: 1400),
-      );
-      try {
-        await player.videoController.waitUntilFirstFrameRendered
-            .timeout(const Duration(milliseconds: 900));
-      } catch (_) {}
+      if (!player.isAudioOnly) {
+        // Wait for initial video auto-fit sizing and first decoded video frame so
+        // the window opens directly at the video size with zero white flash.
+        await player.waitForInitialAutoFit(
+          timeout: const Duration(milliseconds: 1400),
+        );
+        try {
+          await player.videoController.waitUntilFirstFrameRendered
+              .timeout(const Duration(milliseconds: 900));
+        } catch (_) {}
+      }
       await SchedulerBinding.instance.endOfFrame;
     }
     await windowManager.show();

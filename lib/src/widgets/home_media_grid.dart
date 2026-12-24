@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
 import '../constants/app_theme.dart';
+import '../constants/media_formats.dart';
 import '../models/media_file.dart';
 import '../controllers/player_controller.dart';
 import '../controllers/library_controller.dart';
@@ -91,7 +92,7 @@ class HomeMediaGrid extends StatelessWidget {
                     onTap: () async {
                       final result = await FilePicker.platform.pickFiles(
                         type: FileType.custom,
-                        allowedExtensions: ['mp4', 'mkv', 'avi', 'mov', 'webm', 'mp3', 'wav'],
+                        allowedExtensions: MediaFormats.allExtensions,
                       );
                       if (result != null && result.files.single.path != null) {
                         final path = result.files.single.path!;

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../constants/media_formats.dart';
 import '../models/media_file.dart';
 import '../models/media_folder.dart';
 import '../repositories/media_scanner_repository.dart';
@@ -191,11 +192,7 @@ class LibraryController extends ChangeNotifier {
     }
 
     if (!_allMediaItems.any((m) => m.path == filePath)) {
-      final isVideo = !filePath.toLowerCase().endsWith('.mp3') &&
-          !filePath.toLowerCase().endsWith('.wav') &&
-          !filePath.toLowerCase().endsWith('.aac') &&
-          !filePath.toLowerCase().endsWith('.flac') &&
-          !filePath.toLowerCase().endsWith('.m4a');
+      final isVideo = !MediaFormats.isAudioPath(filePath);
 
       final newFile = LocalMediaFile(
         id: filePath,

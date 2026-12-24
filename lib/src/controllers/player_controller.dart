@@ -13,6 +13,7 @@ import 'package:screen_brightness/screen_brightness.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:volume_controller/volume_controller.dart';
 import 'package:window_manager/window_manager.dart';
+import '../constants/media_formats.dart';
 import 'fe_audio_handler.dart';
 
 enum PlayerLoopMode {
@@ -121,8 +122,21 @@ class FEPlayerController extends ChangeNotifier {
   String get aspectRatioLabel =>
       _aspectRatioIndex == 0 ? 'Auto' : _aspectRatios[_aspectRatioIndex];
 
-  bool _hwdecEnabled = true;
-  bool get hwdecEnabled => _hwdecEnabled;
+  String _hwdecMode = 'auto-safe';
+  bool _userPinnedHwdec = false;
+  bool get hwdecEnabled => _hwdecMode != 'no';
+  String get hwdecLabel {
+    switch (_hwdecMode) {
+      case 'no':
+        return 'OFF';
+      case 'auto-copy':
+        return 'COPY';
+      default:
+        return 'AUTO';
+    }
+  }
+  bool _isAudioOnly = false;
+  bool get isAudioOnly => _isAudioOnly;
   bool _deinterlaceEnabled = false;
   bool get deinterlaceEnabled => _deinterlaceEnabled;
   bool _debandEnabled = false;
@@ -382,6 +396,16 @@ class FEPlayerController extends ChangeNotifier {
       _tracks = tracks;
       _selectedAudioTrack = player.state.track.audio;
       _selectedSubtitleTrack = player.state.track.subtitle;
+      final realVideoTracks = tracks.video.where((v) => v.id != 'auto' && v.id != 'no').toList();
+      final realAudioTracks = tracks.audio.where((a) => a.id != 'auto' && a.id != 'no').toList();
+      if (realVideoTracks.isEmpty && realAudioTracks.isNotEmpty) {
+        _isAudioOnly = true;
+        if (_initialAutoFitCompleter != null && !_initialAutoFitCompleter!.isCompleted) {
+          _initialAutoFitCompleter!.complete();
+        }
+      } else if (realVideoTracks.isNotEmpty) {
+        _isAudioOnly = false;
+      }
       notifyListeners();
     });
 
@@ -682,54 +706,77 @@ class FEPlayerController extends ChangeNotifier {
     }
   }
 
+  Future<void> _applyEngineProperties(
+    NativePlayer native,
+    Map<String, String> props,
+  ) async {
+    for (final entry in props.entries) {
+      try {
+        await native.setProperty(entry.key, entry.value);
+      } catch (e) {
+        debugPrint('Engine property ${entry.key}=${entry.value} skipped: $e');
+      }
+    }
+  }
+
   Future<void> _configureVideoEngine() async {
     final native = _nativePlayer;
     if (native == null) return;
 
     try {
       await native.setProperty('profile', 'fast');
-      await Future.wait([
-        native.setProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no'),
-        native.setProperty('hwdec-codecs', 'all'),
-        native.setProperty('vd-lavc-dr', 'yes'),
-        native.setProperty('vd-lavc-threads', '0'),
-        native.setProperty('dither-depth', 'no'),
-        native.setProperty('scale', 'bilinear'),
-        native.setProperty('dscale', 'bilinear'),
-        native.setProperty('cscale', 'bilinear'),
-        native.setProperty('correct-downscaling', 'no'),
-        native.setProperty('sigmoid-upscaling', 'no'),
-        native.setProperty('interpolation', 'no'),
-        native.setProperty('deband', _debandEnabled ? 'yes' : 'no'),
-        native.setProperty('opengl-pbo', 'no'),
-        native.setProperty('framedrop', 'vo'),
-        native.setProperty('volume-max', '150'),
-        native.setProperty('keep-open', 'yes'),
-        native.setProperty('cache', 'yes'),
-        native.setProperty('demuxer-max-bytes', '64MiB'),
-        native.setProperty('demuxer-max-back-bytes', '24MiB'),
-        native.setProperty('sub-auto', 'fuzzy'),
-        native.setProperty('audio-pitch-correction', 'yes'),
-        native.setProperty('osd-level', '0'),
-        native.setProperty('screenshot-format', 'png'),
-      ]);
-
-      // Configure screenshot directory asynchronously without delaying startup
-      unawaited(() async {
-        try {
-          final docs = await getApplicationDocumentsDirectory();
-          final shotDir = Directory(
-            '${docs.path}${Platform.pathSeparator}FEPlayer_Media${Platform.pathSeparator}Screenshots',
-          );
-          if (!await shotDir.exists()) {
-            await shotDir.create(recursive: true);
-          }
-          await native.setProperty('screenshot-directory', shotDir.path);
-        } catch (_) {}
-      }());
     } catch (e) {
-      debugPrint('Video engine configuration warning: $e');
+      debugPrint('Profile fast warning: $e');
     }
+
+    await _applyEngineProperties(native, {
+      'hwdec': _hwdecMode,
+      'hwdec-codecs': 'all',
+      'vd-lavc-dr': 'auto',
+      'vd-lavc-threads': '0',
+      'dither': 'no',
+      'dither-depth': 'no',
+      'hdr-compute-peak': 'no',
+      'allow-delayed-peak-detect': 'yes',
+      'tone-mapping': 'mobius',
+      'scale': 'bilinear',
+      'dscale': 'bilinear',
+      'cscale': 'bilinear',
+      'correct-downscaling': 'no',
+      'linear-downscaling': 'no',
+      'sigmoid-upscaling': 'no',
+      'interpolation': 'no',
+      'deband': _debandEnabled ? 'yes' : 'no',
+      'opengl-pbo': 'no',
+      'framedrop': 'vo',
+      'video-sync': 'audio',
+      'cache': 'auto',
+      'demuxer-thread': 'yes',
+      'demuxer-readahead-secs': '10',
+      'demuxer-max-bytes': '96MiB',
+      'demuxer-max-back-bytes': '32MiB',
+      'audio-channels': 'auto-safe',
+      'volume-max': '150',
+      'keep-open': 'yes',
+      'sub-auto': 'fuzzy',
+      'audio-pitch-correction': 'yes',
+      'osd-level': '0',
+      'screenshot-format': 'png',
+    });
+
+    // Configure screenshot directory asynchronously without delaying startup
+    unawaited(() async {
+      try {
+        final docs = await getApplicationDocumentsDirectory();
+        final shotDir = Directory(
+          '${docs.path}${Platform.pathSeparator}FEPlayer_Media${Platform.pathSeparator}Screenshots',
+        );
+        if (!await shotDir.exists()) {
+          await shotDir.create(recursive: true);
+        }
+        await native.setProperty('screenshot-directory', shotDir.path);
+      } catch (_) {}
+    }());
   }
 
   Future<void> _setEngineProperty(String property, String value) async {
@@ -1294,11 +1341,18 @@ class FEPlayerController extends ChangeNotifier {
     showOsd('Aspect Ratio: $aspectRatioLabel', icon: Icons.aspect_ratio_rounded);
   }
 
-  // Filters & Hardware Decoding
+  // Filters & Hardware Decoding (cycles AUTO -> COPY -> OFF)
   Future<void> toggleHwdec() async {
-    _hwdecEnabled = !_hwdecEnabled;
-    await _setEngineProperty('hwdec', _hwdecEnabled ? 'auto-safe' : 'no');
-    showOsd('Hardware Decoding: ${_hwdecEnabled ? "AUTO" : "OFF"}', icon: Icons.memory_rounded);
+    _userPinnedHwdec = true;
+    if (_hwdecMode == 'auto-safe') {
+      _hwdecMode = 'auto-copy';
+    } else if (_hwdecMode == 'auto-copy') {
+      _hwdecMode = 'no';
+    } else {
+      _hwdecMode = 'auto-safe';
+    }
+    await _setEngineProperty('hwdec', _hwdecMode);
+    showOsd('Hardware Decoding: $hwdecLabel', icon: Icons.memory_rounded);
   }
 
   Future<void> toggleDeinterlace() async {
@@ -1588,10 +1642,7 @@ class FEPlayerController extends ChangeNotifier {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         withData: kIsWeb,
-        allowedExtensions: [
-          'mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'wmv',
-          'mp3', 'm4v', 'ts', 'flac', 'wav', 'ogg', 'm4a', '3gp',
-        ],
+        allowedExtensions: MediaFormats.allExtensions,
       );
 
       if (result != null && result.files.isNotEmpty) {
@@ -1625,10 +1676,21 @@ class FEPlayerController extends ChangeNotifier {
       _enqueueWindowResize(_capturePrePlayerBoundsIfNeeded);
     }
     _fileName = name ?? pathOrUrl.split('/').last.split('\\').last;
+    _isAudioOnly = MediaFormats.isAudioPath(pathOrUrl) || MediaFormats.isAudioPath(_fileName);
+    if (!_userPinnedHwdec && !kIsWeb && Platform.isWindows) {
+      // QuickTime .mov (ProRes, 10-bit 4:2:2, HDR) avoids D3D11/ANGLE zero-copy stalls via copy-back
+      final preferredHwdec = (MediaFormats.isMovPath(pathOrUrl) || MediaFormats.isMovPath(_fileName))
+          ? 'auto-copy'
+          : 'auto-safe';
+      if (_hwdecMode != preferredHwdec) {
+        _hwdecMode = preferredHwdec;
+        unawaited(_setEngineProperty('hwdec', _hwdecMode));
+      }
+    }
     _abLoopA = null;
     _abLoopB = null;
     _mediaLoadGeneration++;
-    _awaitingAutoFit = true;
+    _awaitingAutoFit = !_isAudioOnly;
     _lastFittedAspect = null;
     _nativeVideoWidth = null;
     _nativeVideoHeight = null;
@@ -1637,6 +1699,9 @@ class FEPlayerController extends ChangeNotifier {
     _isPlayerActive = true;
     _controlsVisible = true;
     _startHideControlsTimer();
+    if (_isAudioOnly && _initialAutoFitCompleter != null && !_initialAutoFitCompleter!.isCompleted) {
+      _initialAutoFitCompleter!.complete();
+    }
     notifyListeners();
     await player.open(Media(pathOrUrl));
     await player.play();
