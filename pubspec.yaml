@@ -43,6 +43,10 @@ dependencies:
   audio_session: ^0.1.25
   shared_preferences: ^2.5.3
 
+dependency_overrides:
+  media_kit_video:
+    path: packages/media_kit_video
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

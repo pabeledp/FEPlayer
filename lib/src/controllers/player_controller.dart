@@ -122,7 +122,8 @@ class FEPlayerController extends ChangeNotifier {
   String get aspectRatioLabel =>
       _aspectRatioIndex == 0 ? 'Auto' : _aspectRatios[_aspectRatioIndex];
 
-  String _hwdecMode = 'auto-safe';
+  static const String _defaultHwdecChain = 'nvdec-copy,dxva2-copy,auto-safe';
+  String _hwdecMode = _defaultHwdecChain;
   bool get hwdecEnabled => _hwdecMode != 'no';
   String get hwdecLabel => hwdecEnabled ? 'AUTO' : 'OFF';
   bool _isAudioOnly = false;
@@ -301,7 +302,7 @@ class FEPlayerController extends ChangeNotifier {
   void _initPlayer() {
     player = Player(
       configuration: const PlayerConfiguration(
-        bufferSize: 48 * 1024 * 1024,
+        bufferSize: 128 * 1024 * 1024,
         pitch: true,
         title: 'FE Player',
       ),
@@ -310,7 +311,7 @@ class FEPlayerController extends ChangeNotifier {
       player,
       configuration: const VideoControllerConfiguration(
         enableHardwareAcceleration: true,
-        hwdec: 'auto-safe',
+        hwdec: _defaultHwdecChain,
       ),
     );
 
@@ -368,9 +369,17 @@ class FEPlayerController extends ChangeNotifier {
       notifyListeners();
     });
 
+    var lastBufNotify = DateTime.fromMillisecondsSinceEpoch(0);
     player.stream.buffer.listen((buf) {
       _buffer = buf;
-      notifyListeners();
+      if (!_controlsVisible) {
+        return;
+      }
+      final now = DateTime.now();
+      if (now.difference(lastBufNotify).inMilliseconds >= 250) {
+        lastBufNotify = now;
+        notifyListeners();
+      }
     });
 
     player.stream.completed.listen((completed) {
@@ -670,13 +679,18 @@ class FEPlayerController extends ChangeNotifier {
       'interpolation': 'no',
       'deband': _debandEnabled ? 'yes' : 'no',
       'opengl-pbo': 'no',
-      'framedrop': 'vo',
+      'framedrop': 'decoder+vo',
       'video-sync': 'audio',
-      'cache': 'auto',
+      'hr-seek-framedrop': 'yes',
+      'cache': 'yes',
+      'cache-on-disk': 'no',
+      'cache-pause': 'no',
+      'cache-secs': '20',
       'demuxer-thread': 'yes',
-      'demuxer-readahead-secs': '10',
-      'demuxer-max-bytes': '96MiB',
-      'demuxer-max-back-bytes': '32MiB',
+      'demuxer-readahead-secs': '20',
+      'demuxer-max-bytes': '192MiB',
+      'demuxer-max-back-bytes': '48MiB',
+      'stream-buffer-size': '4MiB',
       'audio-channels': 'auto-safe',
       'volume-max': '150',
       'keep-open': 'yes',
@@ -1263,7 +1277,7 @@ class FEPlayerController extends ChangeNotifier {
 
   // Filters & Hardware Decoding (toggles AUTO <-> OFF safely)
   Future<void> toggleHwdec() async {
-    _hwdecMode = hwdecEnabled ? 'no' : 'auto-safe';
+    _hwdecMode = hwdecEnabled ? 'no' : _defaultHwdecChain;
     await _setEngineProperty('hwdec', _hwdecMode);
     showOsd('Hardware Decoding: $hwdecLabel', icon: Icons.memory_rounded);
   }
