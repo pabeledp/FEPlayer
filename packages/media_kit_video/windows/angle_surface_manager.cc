@@ -53,15 +53,17 @@ void ANGLESurfaceManager::Draw(std::function<void()> callback) {
   callback();
   SwapBuffers();
   MakeCurrent(false);
+  has_new_frame_ = true;
   ::ReleaseMutex(mutex_);
 }
 
 void ANGLESurfaceManager::Read() {
   ::WaitForSingleObject(mutex_, INFINITE);
-  if (d3d_11_device_context_ != nullptr) {
+  if (has_new_frame_ && d3d_11_device_context_ != nullptr) {
     d3d_11_device_context_->CopyResource(d3d_11_texture_2D_.Get(),
                                          internal_d3d_11_texture_2D_.Get());
     d3d_11_device_context_->Flush();
+    has_new_frame_ = false;
   }
   ::ReleaseMutex(mutex_);
 }
@@ -75,7 +77,7 @@ void ANGLESurfaceManager::MakeCurrent(bool value) {
 }
 
 void ANGLESurfaceManager::SwapBuffers() {
-  glFlush();
+  glFinish();
 }
 
 void ANGLESurfaceManager::Create() {
@@ -99,6 +101,7 @@ void ANGLESurfaceManager::Create() {
 }
 
 void ANGLESurfaceManager::CleanUp(bool release_context) {
+  has_new_frame_ = false;
   if (release_context) {
     if (display_ != EGL_NO_DISPLAY && surface_ != EGL_NO_SURFACE) {
       eglReleaseTexImage(display_, surface_, EGL_BACK_BUFFER);

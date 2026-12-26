@@ -63,7 +63,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       cursor: controlsVisible || !isPlaying
           ? SystemMouseCursors.basic
           : SystemMouseCursors.none,
-      onHover: (_) => controller.onUserInteraction(),
+      onHover: (event) {
+        if (event.delta.distanceSquared > 0.5) {
+          controller.onUserInteraction();
+        }
+      },
       onExit: (_) {
         if (_isDesktop) {
           controller.onMouseExitScreen();
@@ -140,19 +144,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: AnimatedSlide(
-                    duration: const Duration(milliseconds: 170),
-                    curve: Curves.easeOutCubic,
-                    offset: controlsVisible ? Offset.zero : const Offset(0, -1.4),
-                    child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 150),
+                  child: IgnorePointer(
+                    ignoring: !controlsVisible,
+                    child: AnimatedSlide(
+                      duration: const Duration(milliseconds: 170),
                       curve: Curves.easeOutCubic,
-                      opacity: controlsVisible ? 1.0 : 0.0,
-                      child: SafeArea(
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vTopPad),
-                          child: const RepaintBoundary(
-                            child: CustomTitleBar(),
+                      offset: controlsVisible ? Offset.zero : const Offset(0, -1.4),
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeOutCubic,
+                        opacity: controlsVisible ? 1.0 : 0.0,
+                        child: SafeArea(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vTopPad),
+                            child: TickerMode(
+                              enabled: controlsVisible,
+                              child: const RepaintBoundary(
+                                child: CustomTitleBar(),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -165,20 +175,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   bottom: bottomOffset,
                   left: hPad,
                   right: hPad,
-                  child: AnimatedSlide(
-                    duration: const Duration(milliseconds: 170),
-                    curve: Curves.easeOutCubic,
-                    offset: controlsVisible ? Offset.zero : const Offset(0, 1.4),
-                    child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 150),
+                  child: IgnorePointer(
+                    ignoring: !controlsVisible,
+                    child: AnimatedSlide(
+                      duration: const Duration(milliseconds: 170),
                       curve: Curves.easeOutCubic,
-                      opacity: controlsVisible ? 1.0 : 0.0,
-                      child: SafeArea(
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 1040),
-                            child: const RepaintBoundary(
-                              child: GlassControlsBar(),
+                      offset: controlsVisible ? Offset.zero : const Offset(0, 1.4),
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeOutCubic,
+                        opacity: controlsVisible ? 1.0 : 0.0,
+                        child: SafeArea(
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 1040),
+                              child: TickerMode(
+                                enabled: controlsVisible,
+                                child: const RepaintBoundary(
+                                  child: GlassControlsBar(),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -194,8 +210,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   top: isNarrow ? 56 : 64,
                   bottom: isNarrow ? 108 : 120,
                   left: sidebarVisible ? hPad : -340,
-                  child: const RepaintBoundary(
-                    child: GlassSidebar(),
+                  child: IgnorePointer(
+                    ignoring: !sidebarVisible,
+                    child: TickerMode(
+                      enabled: sidebarVisible,
+                      child: const RepaintBoundary(
+                        child: GlassSidebar(),
+                      ),
+                    ),
                   ),
                 ),
               ],

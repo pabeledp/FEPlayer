@@ -148,7 +148,9 @@ class CustomTitleBar extends StatelessWidget {
                       // 3. Dynamic Ambient Audio Waveform Visualizer (wide layout only)
                       if (w >= 600) ...[
                         const SizedBox(width: 10),
-                        _AudioVisualizerBar(isPlaying: isPlaying),
+                        RepaintBoundary(
+                          child: _AudioVisualizerBar(isPlaying: isPlaying),
+                        ),
                       ],
                     ],
                   ),
@@ -263,7 +265,6 @@ class _AudioVisualizerBarState extends State<_AudioVisualizerBar>
       decoration: BoxDecoration(
         color: AppTheme.neonCyan,
         borderRadius: BorderRadius.circular(2),
-        boxShadow: AppTheme.cyanGlow,
       ),
     );
   }

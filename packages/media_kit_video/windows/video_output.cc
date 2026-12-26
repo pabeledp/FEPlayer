@@ -199,7 +199,11 @@ void VideoOutput::NotifyRender() {
 }
 
 void VideoOutput::Render() {
-  if (texture_id_) {
+  if (texture_id_ && render_context_ != nullptr) {
+    const uint64_t update_flags = mpv_render_context_update(render_context_);
+    if ((update_flags & MPV_RENDER_UPDATE_FRAME) == 0) {
+      return;
+    }
     // H/W
     if (surface_manager_ != nullptr) {
       surface_manager_->Draw([&]() {
